@@ -1,0 +1,1596 @@
+<script>
+  const appState = {
+    dashboard: null,
+    lists: {
+      statuses: [],
+      roles: [],
+      jobs: [],
+      areas: []
+    },
+    employees: [],
+    teams: [],
+    attendance: [],
+    attendanceEmployees: [],
+    attendanceSummary: {
+      totalToday: 0,
+      checkInToday: 0,
+      checkOutToday: 0
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    refreshAll();
+  });
+
+  function refreshAll() {
+    loadDashboard();
+    loadLists();
+    loadEmployees();
+    loadTeams();
+    loadAttendance();
+    loadAttendanceEmployees();
+  }
+
+  function showPage(pageName, button) {
+    document.querySelectorAll('.page').forEach(page => {
+      page.classList.remove('active-page');
+    });
+
+    const page = document.getElementById('page-' + pageName);
+
+    if (page) {
+      page.classList.add('active-page');
+    }
+
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.classList.remove('active');
+    });
+
+    if (button) {
+      button.classList.add('active');
+    }
+  }
+
+  /*******************************
+   * DASHBOARD
+   *******************************/
+
+  function loadDashboard() {
+    google.script.run
+      .withSuccessHandler(function (data) {
+        appState.dashboard = data || null;
+        renderDashboard(data);
+        fillAttendanceEmployeeSelect();
+        toggleSyncUsersButton();
+      })
+      .withFailureHandler(showError)
+      .getDashboardData();
+  }
+
+  function renderDashboard(data) {
+    if (!data) return;
+
+    const user = data.user || {};
+    const counts = data.counts || {};
+
+    setText('todayText', 'تاريخ اليوم: ' + (data.today || ''));
+    setText('userName', user.name || user.email || 'غير معروف');
+    setText('userRole', user.role || 'Guest');
+    setText('userStatus', user.status || 'غير معروف');
+
+    setText('employeesCount', counts.employees || 0);
+    setText('teamsCount', counts.teams || 0);
+    setText('attendanceTodayCount', counts.attendanceToday || 0);
+    setText('bonusesPendingCount', counts.bonusesPending || 0);
+    setText('bonusesApprovedCount', counts.bonusesApproved || 0);
+  }
+
+  function getCurrentUiRole_() {
+    const user = appState.dashboard && appState.dashboard.user
+      ? appState.dashboard.user
+      : {};
+
+    const role = String(user.role || '').trim().toLowerCase();
+
+    if (role === 'admin' || role === 'مدير' || role === 'ادمن') return 'Admin';
+    if (role === 'supervisor' || role === 'مشرف') return 'Supervisor';
+    if (role === 'employee' || role === 'موظف') return 'Employee';
+
+    return 'Guest';
+  }
+
+  /*******************************
+   * LISTS
+   *******************************/
+
+  function loadLists() {
+    google.script.run
+      .withSuccessHandler(function (lists) {
+        appState.lists = lists || {};
+        fillStaticSelects();
+      })
+      .withFailureHandler(showError)
+      .getLists();
+  }
+
+  function fillStaticSelects() {
+    fillSelect('employeeStatus', appState.lists.statuses || [], 'نشط');
+    fillSelect('employeeJob', appState.lists.jobs || [], '');
+    fillSelect('teamStatus', appState.lists.statuses || [], 'نشط');
+  }
+
+  function fillSelect(id, values, selectedValue) {
+    const select = document.getElementById(id);
+
+    if (!select) return;
+
+    const oldValue = select.value;
+
+    select.innerHTML = '';
+
+    values.forEach(value => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+
+      if (value === selectedValue) {
+        option.selected = true;
+      }
+
+      select.appendChild(option);
+    });
+
+    if (!values.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'لا توجد خيارات';
+      select.appendChild(option);
+    }
+
+    if (oldValue) {
+      select.value = oldValue;
+    }
+  }
+
+  /*******************************
+   * EMPLOYEES
+   *******************************/
+
+  function loadEmployees() {
+    google.script.run
+      .withSuccessHandler(function (employees) {
+        appState.employees = employees || [];
+        renderEmployeesTable();
+        fillTeamSupervisorSelect();
+      })
+      .withFailureHandler(showError)
+      .getEmployees();
+  }
+
+  function renderEmployeesTable() {
+    const body = document.getElementById('employeesTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('employeeSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let employees = appState.employees || [];
+
+    if (keyword) {
+      employees = employees.filter(emp => {
+        return [
+          emp.name,
+          emp.phone,
+          emp.email,
+          emp.team_name,
+          emp.job,
+          emp.supervisor
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!employees.length) {
+      body.innerHTML = '<tr><td colspan="8">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    body.innerHTML = employees.map(emp => {
+      const map = emp.map_url
+        ? `<a class="map-link" href="${escapeAttr(emp.map_url)}" target="_blank">فتح</a>`
+        : '-';
+
+      return `
+        <tr>
+          <td>${escapeHtml(emp.name)}</td>
+          <td>${escapeHtml(emp.phone)}</td>
+          <td>${statusChip(emp.status)}</td>
+          <td>${escapeHtml(emp.team_name || '-')}</td>
+          <td>${escapeHtml(emp.job || '-')}</td>
+          <td>${escapeHtml(emp.supervisor || '-')}</td>
+          <td>${map}</td>
+          <td>
+            <div class="row-actions">
+              <button class="secondary-outline-btn small-btn" onclick="editEmployee('${escapeAttr(emp.employee_id)}')">تعديل</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function saveEmployee() {
+    const data = {
+      employee_id: getValue('employeeId'),
+      name: getValue('employeeName'),
+      phone: getValue('employeePhone'),
+      email: getValue('employeeEmail'),
+      status: getValue('employeeStatus'),
+      team_id: getValue('employeeTeam'),
+      job: getValue('employeeJob'),
+      address: getValue('employeeAddress'),
+      coordinates: getValue('employeeCoordinates'),
+      notes: getValue('employeeNotes')
+    };
+
+    if (!data.name) {
+      showMessage('اكتب اسم الموظف', 'error');
+      return;
+    }
+
+    if (!data.phone) {
+      showMessage('اكتب رقم الهاتف', 'error');
+      return;
+    }
+
+    showMessage('جاري حفظ الموظف...', 'success');
+
+    const runner = google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم الحفظ', 'success');
+        resetEmployeeForm();
+        loadEmployees();
+        loadTeams();
+        loadDashboard();
+        loadAttendanceEmployees();
+      })
+      .withFailureHandler(showError);
+
+    if (data.employee_id) {
+      runner.updateEmployee(data);
+    } else {
+      runner.addEmployee(data);
+    }
+  }
+
+  function editEmployee(id) {
+    const emp = appState.employees.find(e => e.employee_id === id);
+
+    if (!emp) return;
+
+    setValue('employeeId', emp.employee_id);
+    setValue('employeeName', emp.name);
+    setValue('employeePhone', emp.phone);
+    setValue('employeeEmail', emp.email);
+    setValue('employeeStatus', emp.status);
+    setValue('employeeTeam', emp.team_id);
+    setValue('employeeJob', emp.job);
+    setValue('employeeAddress', emp.address);
+    setValue('employeeCoordinates', emp.coordinates);
+    setValue('employeeNotes', emp.notes);
+
+    showPage('employees', document.querySelectorAll('.tab')[1]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetEmployeeForm() {
+    setValue('employeeId', '');
+    setValue('employeeName', '');
+    setValue('employeePhone', '');
+    setValue('employeeEmail', '');
+    setValue('employeeStatus', 'نشط');
+    setValue('employeeTeam', '');
+    setValue('employeeJob', '');
+    setValue('employeeAddress', '');
+    setValue('employeeCoordinates', '');
+    setValue('employeeNotes', '');
+  }
+
+  /*******************************
+   * TEAMS
+   *******************************/
+
+  function loadTeams() {
+    google.script.run
+      .withSuccessHandler(function (teams) {
+        appState.teams = teams || [];
+        renderTeamsTable();
+        fillEmployeeTeamSelect();
+      })
+      .withFailureHandler(showError)
+      .getTeams();
+  }
+
+  function fillEmployeeTeamSelect() {
+    const select = document.getElementById('employeeTeam');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+
+    select.innerHTML = '<option value="">بدون تيم</option>';
+
+    appState.teams.forEach(team => {
+      const option = document.createElement('option');
+      option.value = team.team_id;
+      option.textContent = team.team_name;
+      select.appendChild(option);
+    });
+
+    if (oldValue) {
+      select.value = oldValue;
+    }
+  }
+
+  function fillTeamSupervisorSelect() {
+    const select = document.getElementById('teamSupervisor');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+
+    select.innerHTML = '<option value="">بدون مسؤول حالياً</option>';
+
+    appState.employees.forEach(emp => {
+      const option = document.createElement('option');
+      option.value = emp.employee_id;
+      option.textContent = emp.name + (emp.phone ? ' - ' + emp.phone : '');
+      select.appendChild(option);
+    });
+
+    if (oldValue) {
+      select.value = oldValue;
+    }
+  }
+
+  function renderTeamsTable() {
+    const body = document.getElementById('teamsTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('teamSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let teams = appState.teams || [];
+
+    if (keyword) {
+      teams = teams.filter(team => {
+        return [
+          team.team_name,
+          team.supervisor_name,
+          team.supervisor_phone,
+          team.status
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!teams.length) {
+      body.innerHTML = '<tr><td colspan="7">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    body.innerHTML = teams.map(team => {
+      return `
+        <tr>
+          <td>${escapeHtml(team.team_name)}</td>
+          <td>${escapeHtml(team.supervisor_name || '-')}</td>
+          <td>${escapeHtml(team.supervisor_phone || '-')}</td>
+          <td>${statusChip(team.status)}</td>
+          <td>${team.members_count || 0}</td>
+          <td>${escapeHtml(team.members_names || '-')}</td>
+          <td>
+            <div class="row-actions">
+              <button class="secondary-outline-btn small-btn" onclick="editTeam('${escapeAttr(team.team_id)}')">تعديل</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function saveTeam() {
+    const data = {
+      team_id: getValue('teamId'),
+      team_name: getValue('teamName'),
+      supervisor_employee_id: getValue('teamSupervisor'),
+      status: getValue('teamStatus'),
+      notes: getValue('teamNotes')
+    };
+
+    if (!data.team_name) {
+      showMessage('اكتب اسم التيم', 'error');
+      return;
+    }
+
+    showMessage('جاري حفظ التيم...', 'success');
+
+    const runner = google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم الحفظ', 'success');
+        resetTeamForm();
+        loadTeams();
+        loadEmployees();
+        loadDashboard();
+        loadAttendanceEmployees();
+      })
+      .withFailureHandler(showError);
+
+    if (data.team_id) {
+      runner.updateTeam(data);
+    } else {
+      runner.addTeam(data);
+    }
+  }
+
+  function editTeam(id) {
+    const team = appState.teams.find(t => t.team_id === id);
+
+    if (!team) return;
+
+    setValue('teamId', team.team_id);
+    setValue('teamName', team.team_name);
+    setValue('teamSupervisor', team.supervisor_employee_id);
+    setValue('teamStatus', team.status);
+    setValue('teamNotes', team.notes);
+
+    showPage('teams', document.querySelectorAll('.tab')[2]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetTeamForm() {
+    setValue('teamId', '');
+    setValue('teamName', '');
+    setValue('teamSupervisor', '');
+    setValue('teamStatus', 'نشط');
+    setValue('teamNotes', '');
+  }
+
+  /*******************************
+   * ATTENDANCE
+   *******************************/
+
+  function loadAttendance() {
+    google.script.run
+      .withSuccessHandler(function (rows) {
+        appState.attendance = rows || [];
+        renderAttendanceTable();
+      })
+      .withFailureHandler(showError)
+      .getAttendanceToday();
+
+    google.script.run
+      .withSuccessHandler(function (summary) {
+        appState.attendanceSummary = summary || {
+          totalToday: 0,
+          checkInToday: 0,
+          checkOutToday: 0
+        };
+
+        renderAttendanceSummary();
+      })
+      .withFailureHandler(showError)
+      .getAttendanceSummary();
+  }
+
+  function loadAttendanceEmployees() {
+    google.script.run
+      .withSuccessHandler(function (employees) {
+        appState.attendanceEmployees = employees || [];
+        fillAttendanceEmployeeSelect();
+      })
+      .withFailureHandler(showError)
+      .getAttendanceEmployeesForCurrentUser();
+  }
+
+  function fillAttendanceEmployeeSelect() {
+    const select = document.getElementById('attendanceEmployee');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+    const employees = appState.attendanceEmployees || [];
+    const role = getCurrentUiRole_();
+
+    select.innerHTML = '<option value="">اختر الموظف</option>';
+
+    employees.forEach(emp => {
+      const option = document.createElement('option');
+      option.value = emp.employee_id;
+      option.textContent = emp.name + (emp.team_name ? ' - ' + emp.team_name : '');
+      select.appendChild(option);
+    });
+
+    if (role === 'Employee' && employees.length === 1) {
+      select.value = employees[0].employee_id;
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+
+      if (oldValue) {
+        select.value = oldValue;
+      }
+    }
+  }
+
+  function renderAttendanceSummary() {
+    const summary = appState.attendanceSummary || {};
+
+    setText('attendanceTotalToday', summary.totalToday || 0);
+    setText('attendanceCheckInToday', summary.checkInToday || 0);
+    setText('attendanceCheckOutToday', summary.checkOutToday || 0);
+  }
+
+  function renderAttendanceTable() {
+    const body = document.getElementById('attendanceTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('attendanceSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let rows = appState.attendance || [];
+
+    if (keyword) {
+      rows = rows.filter(row => {
+        return [
+          row.employee_name,
+          row.team_name,
+          row.type,
+          row.status,
+          row.note
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="7">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    body.innerHTML = rows.map(row => {
+      const map = row.map_url
+        ? `<a class="map-link" href="${escapeAttr(row.map_url)}" target="_blank">فتح</a>`
+        : '-';
+
+      return `
+        <tr>
+          <td>${escapeHtml(row.employee_name)}</td>
+          <td>${escapeHtml(row.team_name || '-')}</td>
+          <td>${attendanceTypeChip(row.type)}</td>
+          <td>${escapeHtml(row.time || '-')}</td>
+          <td>${map}</td>
+          <td>${statusChip(row.status || 'مسجل')}</td>
+          <td>${escapeHtml(row.note || '-')}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function saveAttendance(typeFromButton) {
+    const employeeId = getValue('attendanceEmployee');
+    const selectedType = typeFromButton || getValue('attendanceType');
+
+    if (!employeeId) {
+      showMessage('اختر الموظف أولاً', 'error');
+      return;
+    }
+
+    const data = {
+      employee_id: employeeId,
+      type: selectedType,
+      coordinates: getValue('attendanceCoordinates'),
+      note: getValue('attendanceNote')
+    };
+
+    showMessage('جاري تسجيل ' + selectedType + '...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم تسجيل الحضور', 'success');
+        resetAttendanceForm(false);
+        loadAttendance();
+        loadDashboard();
+      })
+      .withFailureHandler(showError)
+      .addAttendance(data);
+  }
+
+  function resetAttendanceForm(clearEmployee) {
+    if (clearEmployee !== false) {
+      setValue('attendanceEmployee', '');
+    }
+
+    setValue('attendanceType', 'حضور');
+    setValue('attendanceCoordinates', '');
+    setValue('attendanceNote', '');
+  }
+
+  function getCurrentLocation() {
+    if (!navigator.geolocation) {
+      showMessage('المتصفح لا يدعم تحديد الموقع', 'error');
+      return;
+    }
+
+    showMessage('جاري جلب الموقع...', 'success');
+
+    navigator.geolocation.getCurrentPosition(
+      function (position) {
+        const lat = position.coords.latitude.toFixed(6);
+        const lng = position.coords.longitude.toFixed(6);
+
+        setValue('attendanceCoordinates', lat + ', ' + lng);
+        showMessage('تم جلب الموقع بنجاح', 'success');
+      },
+      function () {
+        showMessage('تعذر جلب الموقع. تأكد من السماح للموقع من المتصفح.', 'error');
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0
+      }
+    );
+  }
+
+  /*******************************
+   * SETUP + USER SYNC
+   *******************************/
+
+  function runSetup() {
+    const confirmed = confirm('هل تريد إنشاء / تحديث قاعدة البيانات؟');
+
+    if (!confirmed) return;
+
+    showMessage('جاري إنشاء قاعدة البيانات...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (result) {
+        showMessage(result.message || 'تم إنشاء قاعدة البيانات', 'success');
+        refreshAll();
+      })
+      .withFailureHandler(showError)
+      .setupDatabase();
+  }
+
+  function runSyncUsers() {
+    const confirmed = confirm('هل تريد مزامنة المستخدمين من ورقة الموظفين؟');
+
+    if (!confirmed) return;
+
+    showMessage('جاري مزامنة المستخدمين...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (result) {
+        showMessage(result.message || 'تمت مزامنة المستخدمين', 'success');
+        refreshAll();
+      })
+      .withFailureHandler(showError)
+      .syncUsersFromEmployees();
+  }
+
+  function toggleSyncUsersButton() {
+    const btn = document.getElementById('syncUsersButton');
+
+    if (!btn) return;
+
+    const role = getCurrentUiRole_();
+    btn.style.display = role === 'Admin' ? 'inline-block' : 'none';
+  }
+
+  /*******************************
+   * UI HELPERS
+   *******************************/
+
+  function statusChip(status) {
+    const value = status || '-';
+    let cls = 'neutral';
+
+    if (value === 'نشط' || value === 'مسجل' || value === 'مقبول') cls = 'active';
+    if (value === 'موقوف' || value === 'منتهي' || value === 'مرفوض') cls = 'paused';
+
+    return `<span class="chip ${cls}">${escapeHtml(value)}</span>`;
+  }
+
+  function attendanceTypeChip(type) {
+    const value = type || '-';
+    const cls = value === 'حضور' ? 'attendance-type-in' : 'attendance-type-out';
+
+    return `<span class="chip ${cls}">${escapeHtml(value)}</span>`;
+  }
+
+  function getValue(id) {
+    const el = document.getElementById(id);
+    return el ? String(el.value || '').trim() : '';
+  }
+
+  function setValue(id, value) {
+    const el = document.getElementById(id);
+
+    if (el) {
+      el.value = value || '';
+    }
+  }
+
+  function setText(id, value) {
+    const el = document.getElementById(id);
+
+    if (el) {
+      el.textContent = value;
+    }
+  }
+
+  function showError(error) {
+    const message = error && error.message ? error.message : String(error);
+    showMessage(message, 'error');
+  }
+
+  function showMessage(text, type) {
+    const box = document.getElementById('messageBox');
+
+    if (!box) return;
+
+    box.textContent = text;
+    box.className = 'message ' + (type || 'success');
+
+    clearTimeout(window.__msgTimer);
+
+    window.__msgTimer = setTimeout(function () {
+      box.className = 'message hidden';
+    }, 4500);
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function escapeAttr(value) {
+    return escapeHtml(value);
+  }
+</script>
+<script>
+  function refreshAll() {
+    loadDashboard();
+    loadLists();
+    loadEmployees();
+    loadTeams();
+    loadAttendance();
+    loadAttendanceEmployees();
+    loadBonuses();
+    loadBonusEmployees();
+  }
+
+  function loadDashboard() {
+    google.script.run
+      .withSuccessHandler(function (data) {
+        appState.dashboard = data || null;
+        renderDashboard(data);
+        fillAttendanceEmployeeSelect();
+        fillBonusEmployeeSelect();
+        toggleSyncUsersButton();
+        toggleBonusReviewBox();
+      })
+      .withFailureHandler(showError)
+      .getDashboardData();
+  }
+
+  function fillStaticSelects() {
+    fillSelect('employeeStatus', appState.lists.statuses || [], 'نشط');
+    fillSelect('employeeJob', appState.lists.jobs || [], '');
+    fillSelect('teamStatus', appState.lists.statuses || [], 'نشط');
+    fillSelect('bonusArea', appState.lists.areas || [], '');
+  }
+
+  /*******************************
+   * BONUSES
+   *******************************/
+
+  function loadBonuses() {
+    google.script.run
+      .withSuccessHandler(function (rows) {
+        appState.bonuses = rows || [];
+        renderBonusesTable();
+      })
+      .withFailureHandler(showError)
+      .getBonusesRecent(100);
+
+    google.script.run
+      .withSuccessHandler(function (summary) {
+        appState.bonusSummary = summary || {
+          total: 0,
+          pending: 0,
+          approved: 0,
+          rejected: 0,
+          paid: 0
+        };
+
+        renderBonusSummary();
+      })
+      .withFailureHandler(showError)
+      .getBonusSummary();
+  }
+
+  function loadBonusEmployees() {
+    google.script.run
+      .withSuccessHandler(function (employees) {
+        appState.bonusEmployees = employees || [];
+        fillBonusEmployeeSelect();
+      })
+      .withFailureHandler(showError)
+      .getBonusEmployeesForCurrentUser();
+  }
+
+  function fillBonusEmployeeSelect() {
+    const select = document.getElementById('bonusEmployee');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+    const employees = appState.bonusEmployees || [];
+    const role = getCurrentUiRole_();
+
+    select.innerHTML = '<option value="">اختر الموظف</option>';
+
+    employees.forEach(emp => {
+      const option = document.createElement('option');
+      option.value = emp.employee_id;
+      option.textContent = emp.name + (emp.team_name ? ' - ' + emp.team_name : '');
+      select.appendChild(option);
+    });
+
+    if (role === 'Employee' && employees.length === 1) {
+      select.value = employees[0].employee_id;
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+
+      if (oldValue) {
+        select.value = oldValue;
+      }
+    }
+  }
+
+  function renderBonusSummary() {
+    const summary = appState.bonusSummary || {};
+
+    setText('bonusTotal', summary.total || 0);
+    setText('bonusPending', summary.pending || 0);
+    setText('bonusApproved', summary.approved || 0);
+    setText('bonusRejected', summary.rejected || 0);
+    setText('bonusPaid', summary.paid || 0);
+  }
+
+  function renderBonusesTable() {
+    const body = document.getElementById('bonusesTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('bonusSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let rows = appState.bonuses || [];
+
+    if (keyword) {
+      rows = rows.filter(row => {
+        return [
+          row.employee_name,
+          row.team_name,
+          row.subscriber_name,
+          row.subscriber_phone,
+          row.subscriber_code,
+          row.area,
+          row.status,
+          row.note
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="11">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    const canReview = ['Admin', 'Supervisor'].includes(getCurrentUiRole_());
+
+    body.innerHTML = rows.map(row => {
+      const map = row.map_url
+        ? `<a class="map-link" href="${escapeAttr(row.map_url)}" target="_blank">فتح</a>`
+        : '-';
+
+      const reviewButton = canReview
+        ? `<button class="secondary-outline-btn small-btn" onclick="editBonusReview('${escapeAttr(row.bonus_id)}')">مراجعة</button>`
+        : '-';
+
+      return `
+        <tr>
+          <td>${escapeHtml(row.employee_name)}</td>
+          <td>${escapeHtml(row.team_name || '-')}</td>
+          <td>${escapeHtml(row.subscriber_name || '-')}</td>
+          <td>${escapeHtml(row.subscriber_phone || '-')}</td>
+          <td>${escapeHtml(row.subscriber_code || '-')}</td>
+          <td>${escapeHtml(row.area || '-')}</td>
+          <td>${escapeHtml(row.proposed_amount || '-')}</td>
+          <td>${escapeHtml(row.approved_amount || '-')}</td>
+          <td>${statusChip(row.status || 'قيد المراجعة')}</td>
+          <td>${map}</td>
+          <td>
+            <div class="row-actions">
+              ${reviewButton}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function saveBonus() {
+    const employeeId = getValue('bonusEmployee');
+
+    if (!employeeId) {
+      showMessage('اختر الموظف أولاً', 'error');
+      return;
+    }
+
+    const data = {
+      employee_id: employeeId,
+      subscriber_name: getValue('bonusSubscriberName'),
+      subscriber_phone: getValue('bonusSubscriberPhone'),
+      subscriber_code: getValue('bonusSubscriberCode'),
+      area: getValue('bonusArea'),
+      coordinates: getValue('bonusCoordinates'),
+      proposed_amount: getValue('bonusProposedAmount'),
+      note: getValue('bonusNote')
+    };
+
+    if (!data.subscriber_name) {
+      showMessage('اكتب اسم المشترك', 'error');
+      return;
+    }
+
+    if (!data.subscriber_phone) {
+      showMessage('اكتب رقم المشترك', 'error');
+      return;
+    }
+
+    showMessage('جاري حفظ المكافأة...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم حفظ المكافأة', 'success');
+        resetBonusForm(false);
+        loadBonuses();
+        loadDashboard();
+      })
+      .withFailureHandler(showError)
+      .addBonus(data);
+  }
+
+  function editBonusReview(id) {
+    const bonus = (appState.bonuses || []).find(row => row.bonus_id === id);
+
+    if (!bonus) {
+      showMessage('لم يتم العثور على المكافأة', 'error');
+      return;
+    }
+
+    setValue('reviewBonusId', bonus.bonus_id);
+    setValue('reviewBonusStatus', bonus.status || 'قيد المراجعة');
+    setValue('reviewBonusApprovedAmount', bonus.approved_amount || bonus.proposed_amount || '');
+    setValue('reviewBonusNote', bonus.note || '');
+
+    const box = document.getElementById('bonusReviewBox');
+
+    if (box) {
+      box.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }
+  }
+
+  function updateBonusReview() {
+    const bonusId = getValue('reviewBonusId');
+
+    if (!bonusId) {
+      showMessage('اختر مكافأة من الجدول أولاً', 'error');
+      return;
+    }
+
+    const data = {
+      bonus_id: bonusId,
+      status: getValue('reviewBonusStatus'),
+      approved_amount: getValue('reviewBonusApprovedAmount'),
+      note: getValue('reviewBonusNote')
+    };
+
+    showMessage('جاري تحديث المكافأة...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم تحديث المكافأة', 'success');
+        resetBonusReviewForm();
+        loadBonuses();
+        loadDashboard();
+      })
+      .withFailureHandler(showError)
+      .updateBonusStatus(data);
+  }
+
+  function resetBonusForm(clearEmployee) {
+    if (clearEmployee !== false) {
+      setValue('bonusEmployee', '');
+    }
+
+    setValue('bonusSubscriberName', '');
+    setValue('bonusSubscriberPhone', '');
+    setValue('bonusSubscriberCode', '');
+    setValue('bonusArea', '');
+    setValue('bonusCoordinates', '');
+    setValue('bonusProposedAmount', '');
+    setValue('bonusNote', '');
+  }
+
+  function resetBonusReviewForm() {
+    setValue('reviewBonusId', '');
+    setValue('reviewBonusStatus', 'قيد المراجعة');
+    setValue('reviewBonusApprovedAmount', '');
+    setValue('reviewBonusNote', '');
+  }
+
+  function getBonusLocation() {
+    if (!navigator.geolocation) {
+      showMessage('المتصفح لا يدعم تحديد الموقع', 'error');
+      return;
+    }
+
+    showMessage('جاري جلب الموقع...', 'success');
+
+    navigator.geolocation.getCurrentPosition(
+      function (position) {
+        const lat = position.coords.latitude.toFixed(6);
+        const lng = position.coords.longitude.toFixed(6);
+
+        setValue('bonusCoordinates', lat + ', ' + lng);
+        showMessage('تم جلب الموقع بنجاح', 'success');
+      },
+      function () {
+        showMessage('تعذر جلب الموقع. تأكد من السماح للموقع من المتصفح.', 'error');
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0
+      }
+    );
+  }
+
+  function toggleBonusReviewBox() {
+    const box = document.getElementById('bonusReviewBox');
+
+    if (!box) return;
+
+    const role = getCurrentUiRole_();
+    box.style.display = ['Admin', 'Supervisor'].includes(role) ? 'block' : 'none';
+  }
+
+  function statusChip(status) {
+    const value = status || '-';
+    let cls = 'neutral';
+
+    if (
+      value === 'نشط' ||
+      value === 'مسجل' ||
+      value === 'مقبول' ||
+      value === 'مقبولة' ||
+      value === 'مدفوعة'
+    ) {
+      cls = 'active';
+    }
+
+    if (
+      value === 'موقوف' ||
+      value === 'منتهي' ||
+      value === 'مرفوض' ||
+      value === 'مرفوضة'
+    ) {
+      cls = 'paused';
+    }
+
+    if (value === 'قيد المراجعة') {
+      cls = 'neutral';
+    }
+
+    return `<span class="chip ${cls}">${escapeHtml(value)}</span>`;
+  }
+</script>
+<script>
+  function normalizeDateForInput_(value) {
+    value = String(value || '').trim();
+
+    if (!value) return '';
+
+    return value.replace(/\//g, '-');
+  }
+
+  function saveEmployee() {
+    const data = {
+      employee_id: getValue('employeeId'),
+      name: getValue('employeeName'),
+      phone: getValue('employeePhone'),
+      email: getValue('employeeEmail'),
+      start_date: getValue('employeeStartDate'),
+      status: getValue('employeeStatus'),
+      team_id: getValue('employeeTeam'),
+      job: getValue('employeeJob'),
+      address: getValue('employeeAddress'),
+      coordinates: getValue('employeeCoordinates'),
+      notes: getValue('employeeNotes')
+    };
+
+    if (!data.name) {
+      showMessage('اكتب اسم الموظف', 'error');
+      return;
+    }
+
+    if (!data.phone) {
+      showMessage('اكتب رقم الهاتف', 'error');
+      return;
+    }
+
+    showMessage('جاري حفظ الموظف...', 'success');
+
+    const runner = google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم الحفظ', 'success');
+        resetEmployeeForm();
+        loadEmployees();
+        loadTeams();
+        loadDashboard();
+        loadAttendanceEmployees();
+        loadBonusEmployees();
+      })
+      .withFailureHandler(showError);
+
+    if (data.employee_id) {
+      runner.updateEmployee(data);
+    } else {
+      runner.addEmployee(data);
+    }
+  }
+
+  function editEmployee(id) {
+    const emp = appState.employees.find(e => e.employee_id === id);
+
+    if (!emp) return;
+
+    setValue('employeeId', emp.employee_id);
+    setValue('employeeName', emp.name);
+    setValue('employeePhone', emp.phone);
+    setValue('employeeEmail', emp.email);
+    setValue('employeeStartDate', normalizeDateForInput_(emp.start_date));
+    setValue('employeeStatus', emp.status);
+    setValue('employeeTeam', emp.team_id);
+    setValue('employeeJob', emp.job);
+    setValue('employeeAddress', emp.address);
+    setValue('employeeCoordinates', emp.coordinates);
+    setValue('employeeNotes', emp.notes);
+
+    showPage('employees', document.querySelectorAll('.tab')[1]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetEmployeeForm() {
+    setValue('employeeId', '');
+    setValue('employeeName', '');
+    setValue('employeePhone', '');
+    setValue('employeeEmail', '');
+    setValue('employeeStartDate', '');
+    setValue('employeeStatus', 'نشط');
+    setValue('employeeTeam', '');
+    setValue('employeeJob', '');
+    setValue('employeeAddress', '');
+    setValue('employeeCoordinates', '');
+    setValue('employeeNotes', '');
+  }
+</script>
+<script>
+  function refreshAll() {
+    loadDashboard();
+    loadLists();
+    loadEmployees();
+    loadTeams();
+    loadAttendance();
+    loadAttendanceEmployees();
+    loadBonuses();
+    loadBonusEmployees();
+    loadLeaves();
+    loadLeaveEmployees();
+  }
+
+  function loadDashboard() {
+    google.script.run
+      .withSuccessHandler(function (data) {
+        appState.dashboard = data || null;
+        renderDashboard(data);
+        fillAttendanceEmployeeSelect();
+        fillBonusEmployeeSelect();
+        fillLeaveEmployeeSelect();
+        toggleSyncUsersButton();
+        toggleBonusReviewBox();
+        toggleLeaveReviewBox();
+      })
+      .withFailureHandler(showError)
+      .getDashboardData();
+  }
+
+  /*******************************
+   * LEAVES
+   *******************************/
+
+  function loadLeaves() {
+    google.script.run
+      .withSuccessHandler(function (rows) {
+        appState.leaves = rows || [];
+        renderLeavesTable();
+      })
+      .withFailureHandler(showError)
+      .getLeavesRecent(100);
+
+    google.script.run
+      .withSuccessHandler(function (summary) {
+        appState.leaveSummary = summary || {
+          total: 0,
+          pending: 0,
+          approved: 0,
+          rejected: 0
+        };
+
+        renderLeaveSummary();
+      })
+      .withFailureHandler(showError)
+      .getLeaveSummary();
+  }
+
+  function loadLeaveEmployees() {
+    google.script.run
+      .withSuccessHandler(function (employees) {
+        appState.leaveEmployees = employees || [];
+        fillLeaveEmployeeSelect();
+      })
+      .withFailureHandler(showError)
+      .getLeaveEmployeesForCurrentUser();
+  }
+
+  function fillLeaveEmployeeSelect() {
+    const select = document.getElementById('leaveEmployee');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+    const employees = appState.leaveEmployees || [];
+    const role = getCurrentUiRole_();
+
+    select.innerHTML = '<option value="">اختر الموظف</option>';
+
+    employees.forEach(emp => {
+      const option = document.createElement('option');
+      option.value = emp.employee_id;
+      option.textContent = emp.name + (emp.team_name ? ' - ' + emp.team_name : '');
+      select.appendChild(option);
+    });
+
+    if (role === 'Employee' && employees.length === 1) {
+      select.value = employees[0].employee_id;
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+
+      if (oldValue) {
+        select.value = oldValue;
+      }
+    }
+  }
+
+  function renderLeaveSummary() {
+    const summary = appState.leaveSummary || {};
+
+    setText('leaveTotal', summary.total || 0);
+    setText('leavePending', summary.pending || 0);
+    setText('leaveApproved', summary.approved || 0);
+    setText('leaveRejected', summary.rejected || 0);
+  }
+
+  function renderLeavesTable() {
+    const body = document.getElementById('leavesTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('leaveSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let rows = appState.leaves || [];
+
+    if (keyword) {
+      rows = rows.filter(row => {
+        return [
+          row.employee_name,
+          row.team_name,
+          row.leave_type,
+          row.status,
+          row.note
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="10">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    const canReview = ['Admin', 'Supervisor'].includes(getCurrentUiRole_());
+
+    body.innerHTML = rows.map(row => {
+      const reviewButton = canReview
+        ? `<button class="secondary-outline-btn small-btn" onclick="editLeaveReview('${escapeAttr(row.leave_id)}')">مراجعة</button>`
+        : '-';
+
+      return `
+        <tr>
+          <td>${escapeHtml(row.employee_name)}</td>
+          <td>${escapeHtml(row.team_name || '-')}</td>
+          <td>${escapeHtml(row.leave_type || '-')}</td>
+          <td>${escapeHtml(row.start_date || '-')}</td>
+          <td>${escapeHtml(row.end_date || '-')}</td>
+          <td>${escapeHtml(row.days_count || '-')}</td>
+          <td>${statusChip(row.status || 'قيد المراجعة')}</td>
+          <td>${escapeHtml(row.approved_by || '-')}</td>
+          <td>${escapeHtml(row.note || '-')}</td>
+          <td>
+            <div class="row-actions">
+              ${reviewButton}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function saveLeave() {
+    const employeeId = getValue('leaveEmployee');
+
+    if (!employeeId) {
+      showMessage('اختر الموظف أولاً', 'error');
+      return;
+    }
+
+    const data = {
+      employee_id: employeeId,
+      leave_type: getValue('leaveType'),
+      start_date: getValue('leaveStartDate'),
+      end_date: getValue('leaveEndDate'),
+      note: getValue('leaveNote')
+    };
+
+    if (!data.leave_type) {
+      showMessage('اختر نوع الإجازة', 'error');
+      return;
+    }
+
+    if (!data.start_date) {
+      showMessage('اختر تاريخ بداية الإجازة', 'error');
+      return;
+    }
+
+    if (!data.end_date) {
+      showMessage('اختر تاريخ نهاية الإجازة', 'error');
+      return;
+    }
+
+    showMessage('جاري حفظ الإجازة...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم حفظ الإجازة', 'success');
+        resetLeaveForm(false);
+        loadLeaves();
+      })
+      .withFailureHandler(showError)
+      .addLeaveRequest(data);
+  }
+
+  function editLeaveReview(id) {
+    const leave = (appState.leaves || []).find(row => row.leave_id === id);
+
+    if (!leave) {
+      showMessage('لم يتم العثور على الإجازة', 'error');
+      return;
+    }
+
+    setValue('reviewLeaveId', leave.leave_id);
+    setValue('reviewLeaveStatus', leave.status || 'قيد المراجعة');
+    setValue('reviewLeaveNote', leave.note || '');
+
+    const box = document.getElementById('leaveReviewBox');
+
+    if (box) {
+      box.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }
+  }
+
+  function updateLeaveReview() {
+    const leaveId = getValue('reviewLeaveId');
+
+    if (!leaveId) {
+      showMessage('اختر إجازة من الجدول أولاً', 'error');
+      return;
+    }
+
+    const data = {
+      leave_id: leaveId,
+      status: getValue('reviewLeaveStatus'),
+      note: getValue('reviewLeaveNote')
+    };
+
+    showMessage('جاري تحديث الإجازة...', 'success');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم تحديث الإجازة', 'success');
+        resetLeaveReviewForm();
+        loadLeaves();
+      })
+      .withFailureHandler(showError)
+      .updateLeaveStatus(data);
+  }
+
+  function resetLeaveForm(clearEmployee) {
+    if (clearEmployee !== false) {
+      setValue('leaveEmployee', '');
+    }
+
+    setValue('leaveType', 'إجازة سنوية');
+    setValue('leaveStartDate', '');
+    setValue('leaveEndDate', '');
+    setValue('leaveNote', '');
+  }
+
+  function resetLeaveReviewForm() {
+    setValue('reviewLeaveId', '');
+    setValue('reviewLeaveStatus', 'قيد المراجعة');
+    setValue('reviewLeaveNote', '');
+  }
+
+  function toggleLeaveReviewBox() {
+    const box = document.getElementById('leaveReviewBox');
+
+    if (!box) return;
+
+    const role = getCurrentUiRole_();
+    box.style.display = ['Admin', 'Supervisor'].includes(role) ? 'block' : 'none';
+  }
+</script>
+<script>
+  function refreshAll() {
+    loadDashboard();
+    loadLists();
+    loadEmployees();
+    loadTeams();
+    loadAttendance();
+    loadAttendanceEmployees();
+    loadBonuses();
+    loadBonusEmployees();
+    loadLeaves();
+    loadLeaveEmployees();
+    loadMonthlyReport();
+  }
+
+  /*******************************
+   * MONTHLY REPORT
+   *******************************/
+
+  function setDefaultReportMonth_() {
+    const input = document.getElementById('reportMonth');
+
+    if (!input) return;
+
+    if (input.value) return;
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+
+    input.value = year + '-' + month;
+  }
+
+  function loadMonthlyReport() {
+    const reportPage = document.getElementById('page-reports');
+
+    if (!reportPage) return;
+
+    setDefaultReportMonth_();
+
+    const month = getValue('reportMonth');
+
+    google.script.run
+      .withSuccessHandler(function (data) {
+        appState.monthlyReport = data || null;
+        renderMonthlyReportSummary();
+        renderMonthlyReportTable();
+      })
+      .withFailureHandler(showError)
+      .getMonthlyAttendanceReport(month);
+  }
+
+  function renderMonthlyReportSummary() {
+    const data = appState.monthlyReport || {};
+    const totals = data.totals || {};
+
+    setText('reportEmployeesCount', totals.employees_count || 0);
+    setText('reportRequiredDays', totals.required_days || 0);
+    setText('reportPresentDays', totals.present_days || 0);
+    setText('reportLeaveDays', totals.leave_days || 0);
+    setText('reportAbsentDays', totals.absent_days || 0);
+  }
+
+  function renderMonthlyReportTable() {
+    const body = document.getElementById('monthlyReportTableBody');
+
+    if (!body) return;
+
+    const data = appState.monthlyReport || {};
+    const searchInput = document.getElementById('reportSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let rows = data.rows || [];
+
+    if (keyword) {
+      rows = rows.filter(row => {
+        return [
+          row.employee_name,
+          row.team_name,
+          row.job,
+          row.start_date,
+          row.absent_dates
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="9">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    body.innerHTML = rows.map(row => {
+      return `
+        <tr>
+          <td>${escapeHtml(row.employee_name)}</td>
+          <td>${escapeHtml(row.team_name || '-')}</td>
+          <td>${escapeHtml(row.job || '-')}</td>
+          <td>${escapeHtml(row.start_date || '-')}</td>
+          <td>${escapeHtml(row.required_days || 0)}</td>
+          <td>${escapeHtml(row.present_days || 0)}</td>
+          <td>${escapeHtml(row.leave_days || 0)}</td>
+          <td>${escapeHtml(row.absent_days || 0)}</td>
+          <td>${escapeHtml(row.absent_dates || '-')}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+</script>
