@@ -22,15 +22,6 @@
     refreshAll();
   });
 
-  function refreshAll() {
-    loadDashboard();
-    loadLists();
-    loadEmployees();
-    loadTeams();
-    loadAttendance();
-    loadAttendanceEmployees();
-  }
-
   function showPage(pageName, button) {
     document.querySelectorAll('.page').forEach(page => {
       page.classList.remove('active-page');
@@ -54,18 +45,6 @@
   /*******************************
    * DASHBOARD
    *******************************/
-
-  function loadDashboard() {
-    google.script.run
-      .withSuccessHandler(function (data) {
-        appState.dashboard = data || null;
-        renderDashboard(data);
-        fillAttendanceEmployeeSelect();
-        toggleSyncUsersButton();
-      })
-      .withFailureHandler(showError)
-      .getDashboardData();
-  }
 
   function renderDashboard(data) {
     if (!data) return;
@@ -117,6 +96,7 @@
     fillSelect('employeeStatus', appState.lists.statuses || [], 'نشط');
     fillSelect('employeeJob', appState.lists.jobs || [], '');
     fillSelect('teamStatus', appState.lists.statuses || [], 'نشط');
+    fillSelect('bonusArea', appState.lists.areas || [], '');
   }
 
   function fillSelect(id, values, selectedValue) {
@@ -217,83 +197,6 @@
         </tr>
       `;
     }).join('');
-  }
-
-  function saveEmployee() {
-    const data = {
-      employee_id: getValue('employeeId'),
-      name: getValue('employeeName'),
-      phone: getValue('employeePhone'),
-      email: getValue('employeeEmail'),
-      status: getValue('employeeStatus'),
-      team_id: getValue('employeeTeam'),
-      job: getValue('employeeJob'),
-      address: getValue('employeeAddress'),
-      coordinates: getValue('employeeCoordinates'),
-      notes: getValue('employeeNotes')
-    };
-
-    if (!data.name) {
-      showMessage('اكتب اسم الموظف', 'error');
-      return;
-    }
-
-    if (!data.phone) {
-      showMessage('اكتب رقم الهاتف', 'error');
-      return;
-    }
-
-    showMessage('جاري حفظ الموظف...', 'success');
-
-    const runner = google.script.run
-      .withSuccessHandler(function (res) {
-        showMessage(res.message || 'تم الحفظ', 'success');
-        resetEmployeeForm();
-        loadEmployees();
-        loadTeams();
-        loadDashboard();
-        loadAttendanceEmployees();
-      })
-      .withFailureHandler(showError);
-
-    if (data.employee_id) {
-      runner.updateEmployee(data);
-    } else {
-      runner.addEmployee(data);
-    }
-  }
-
-  function editEmployee(id) {
-    const emp = appState.employees.find(e => e.employee_id === id);
-
-    if (!emp) return;
-
-    setValue('employeeId', emp.employee_id);
-    setValue('employeeName', emp.name);
-    setValue('employeePhone', emp.phone);
-    setValue('employeeEmail', emp.email);
-    setValue('employeeStatus', emp.status);
-    setValue('employeeTeam', emp.team_id);
-    setValue('employeeJob', emp.job);
-    setValue('employeeAddress', emp.address);
-    setValue('employeeCoordinates', emp.coordinates);
-    setValue('employeeNotes', emp.notes);
-
-    showPage('employees', document.querySelectorAll('.tab')[1]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  function resetEmployeeForm() {
-    setValue('employeeId', '');
-    setValue('employeeName', '');
-    setValue('employeePhone', '');
-    setValue('employeeEmail', '');
-    setValue('employeeStatus', 'نشط');
-    setValue('employeeTeam', '');
-    setValue('employeeJob', '');
-    setValue('employeeAddress', '');
-    setValue('employeeCoordinates', '');
-    setValue('employeeNotes', '');
   }
 
   /*******************************
@@ -691,16 +594,6 @@
    * UI HELPERS
    *******************************/
 
-  function statusChip(status) {
-    const value = status || '-';
-    let cls = 'neutral';
-
-    if (value === 'نشط' || value === 'مسجل' || value === 'مقبول') cls = 'active';
-    if (value === 'موقوف' || value === 'منتهي' || value === 'مرفوض') cls = 'paused';
-
-    return `<span class="chip ${cls}">${escapeHtml(value)}</span>`;
-  }
-
   function attendanceTypeChip(type) {
     const value = type || '-';
     const cls = value === 'حضور' ? 'attendance-type-in' : 'attendance-type-out';
@@ -763,38 +656,6 @@
   }
 </script>
 <script>
-  function refreshAll() {
-    loadDashboard();
-    loadLists();
-    loadEmployees();
-    loadTeams();
-    loadAttendance();
-    loadAttendanceEmployees();
-    loadBonuses();
-    loadBonusEmployees();
-  }
-
-  function loadDashboard() {
-    google.script.run
-      .withSuccessHandler(function (data) {
-        appState.dashboard = data || null;
-        renderDashboard(data);
-        fillAttendanceEmployeeSelect();
-        fillBonusEmployeeSelect();
-        toggleSyncUsersButton();
-        toggleBonusReviewBox();
-      })
-      .withFailureHandler(showError)
-      .getDashboardData();
-  }
-
-  function fillStaticSelects() {
-    fillSelect('employeeStatus', appState.lists.statuses || [], 'نشط');
-    fillSelect('employeeJob', appState.lists.jobs || [], '');
-    fillSelect('teamStatus', appState.lists.statuses || [], 'نشط');
-    fillSelect('bonusArea', appState.lists.areas || [], '');
-  }
-
   /*******************************
    * BONUSES
    *******************************/
@@ -1208,19 +1069,6 @@
   }
 </script>
 <script>
-  function refreshAll() {
-    loadDashboard();
-    loadLists();
-    loadEmployees();
-    loadTeams();
-    loadAttendance();
-    loadAttendanceEmployees();
-    loadBonuses();
-    loadBonusEmployees();
-    loadLeaves();
-    loadLeaveEmployees();
-  }
-
   function loadDashboard() {
     google.script.run
       .withSuccessHandler(function (data) {
