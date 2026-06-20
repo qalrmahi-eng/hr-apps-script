@@ -2508,9 +2508,7 @@ function addLeaveRequest(data) {
   const leaveId = generateId('LEAVE');
   const row = getFirstEmptyDataRow_(sh, 1);
 
-  const status = role === 'Admin'
-    ? 'مقبولة'
-    : 'قيد المراجعة';
+ const status = 'قيد المراجعة';
 
   const now = new Date();
 
@@ -2526,10 +2524,10 @@ function addLeaveRequest(data) {
     daysCount,
     status,
     user.name || user.email || '',
-    role === 'Admin' ? (user.name || user.email || '') : '',
-    role === 'Admin' ? now : '',
-    cleaned.note || '',
-    now
+'',
+'',
+cleaned.note || '',
+now
   ]]);
 
   logAction('ADD_LEAVE_REQUEST', 'Leaves', leaveId, JSON.stringify({
