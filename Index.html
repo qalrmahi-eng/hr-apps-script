@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>نظام إدارة الموظفين</title>
+
+  <?!= include('Styles'); ?>
+</head>
+
+<body>
+  <div class="app">
+
+    <header class="topbar">
+      <div>
+        <h1>نظام إدارة الموظفين</h1>
+        <p id="todayText">جاري التحميل...</p>
+      </div>
+
+      <div class="top-actions">
+        <button class="secondary-btn" onclick="refreshAll()">تحديث</button>
+      </div>
+    </header>
+
+    <section class="user-card">
+      <div>
+        <span class="label">المستخدم</span>
+        <strong id="userName">...</strong>
+      </div>
+
+      <div>
+        <span class="label">الدور</span>
+        <strong id="userRole">...</strong>
+      </div>
+
+      <div>
+        <span class="label">الحالة</span>
+        <strong id="userStatus">...</strong>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab active" onclick="showPage('dashboard', this)">الرئيسية</button>
+      <button class="tab" onclick="showPage('employees', this)">الموظفين</button>
+      <button class="tab" onclick="showPage('teams', this)">التيمات</button>
+     <button class="tab" onclick="showPage('attendance', this)">الحضور</button>
+<button class="tab" onclick="showPage('leaves', this)">الإجازات</button>
+<button class="tab" onclick="showPage('bonuses', this)">المكافآت</button>
+    </nav>
+
+    <main>
+
+      <section id="page-dashboard" class="page active-page">
+        <section class="setup-box">
+          <h2>إعداد قاعدة البيانات</h2>
+          <p>استخدم هذا الزر عند أول تشغيل أو إذا احتجت تحديث الجداول.</p>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="runSetup()">إنشاء / تحديث قاعدة البيانات</button>
+            <button id="syncUsersButton" class="secondary-outline-btn" onclick="runSyncUsers()">مزامنة المستخدمين من الموظفين</button>
+          </div>
+        </section>
+
+        <section class="cards-grid">
+          <div class="card">
+            <span>الموظفين</span>
+            <strong id="employeesCount">0</strong>
+          </div>
+
+          <div class="card">
+            <span>التيمات</span>
+            <strong id="teamsCount">0</strong>
+          </div>
+
+          <div class="card">
+            <span>حضور اليوم</span>
+            <strong id="attendanceTodayCount">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>مكافآت قيد المراجعة</span>
+            <strong id="bonusesPendingCount">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>مكافآت مقبولة</span>
+            <strong id="bonusesApprovedCount">0</strong>
+          </div>
+        </section>
+
+        <section class="phase-box">
+          <h2>المرحلة الحالية</h2>
+          <p>
+            تم تفعيل المرحلة الرابعة: مكافآت الموظفين على المشتركين الجدد.
+          </p>
+        </section>
+      </section>
+
+      <section id="page-employees" class="page">
+        <div class="section-header">
+          <div>
+            <h2>إدارة الموظفين</h2>
+            <p>إضافة وتعديل وبحث عن الموظفين.</p>
+          </div>
+
+          <button class="primary-btn" onclick="resetEmployeeForm()">موظف جديد</button>
+        </div>
+
+        <div class="form-card">
+          <input type="hidden" id="employeeId">
+
+          <div class="form-grid">
+            <label>
+              اسم الموظف
+              <input id="employeeName" type="text" placeholder="مثلاً: حسين علي">
+            </label>
+
+            <label>
+              رقم الهاتف
+              <input id="employeePhone" type="text" placeholder="0780xxxxxxx">
+            </label>
+
+            <label>
+              إيميل الموظف
+              <input id="employeeEmail" type="email" placeholder="employee@gmail.com">
+            </label>
+
+           <label>
+  تاريخ المباشرة
+  <input id="employeeStartDate" type="date">
+    </label>
+            <label>
+              الحالة
+              <select id="employeeStatus"></select>
+            </label>
+
+            <label>
+              الفريق
+              <select id="employeeTeam"></select>
+            </label>
+
+            <label>
+              الوظيفة
+              <select id="employeeJob"></select>
+            </label>
+
+            <label>
+              العنوان / السكن
+              <input id="employeeAddress" type="text" placeholder="المنطقة أو السكن">
+            </label>
+
+            <label>
+              الإحداثيات
+              <input id="employeeCoordinates" type="text" placeholder="33.3152, 44.3661">
+            </label>
+
+            <label class="wide">
+              ملاحظات
+              <textarea id="employeeNotes" rows="2" placeholder="أي ملاحظة إضافية"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="saveEmployee()">حفظ الموظف</button>
+            <button class="secondary-outline-btn" onclick="resetEmployeeForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="employeeSearch" type="search" placeholder="بحث بالاسم أو الرقم..." oninput="renderEmployeesTable()">
+            <button class="secondary-outline-btn" onclick="loadEmployees()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الاسم</th>
+                  <th>الهاتف</th>
+                  <th>الحالة</th>
+                  <th>التيم</th>
+                  <th>الوظيفة</th>
+                  <th>المسؤول</th>
+                  <th>الخريطة</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+
+              <tbody id="employeesTableBody">
+                <tr>
+                  <td colspan="8">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-teams" class="page">
+        <div class="section-header">
+          <div>
+            <h2>إدارة التيمات</h2>
+            <p>إضافة تيم وتحديد مسؤوله وعرض عدد الأعضاء.</p>
+          </div>
+
+          <button class="primary-btn" onclick="resetTeamForm()">تيم جديد</button>
+        </div>
+
+        <div class="form-card">
+          <input type="hidden" id="teamId">
+
+          <div class="form-grid">
+            <label>
+              اسم التيم
+              <input id="teamName" type="text" placeholder="مثلاً: تيم أم الخيل">
+            </label>
+
+            <label>
+              مسؤول التيم
+              <select id="teamSupervisor"></select>
+            </label>
+
+            <label>
+              الحالة
+              <select id="teamStatus"></select>
+            </label>
+
+            <label class="wide">
+              ملاحظات
+              <textarea id="teamNotes" rows="2" placeholder="ملاحظات عن التيم"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="saveTeam()">حفظ التيم</button>
+            <button class="secondary-outline-btn" onclick="resetTeamForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="teamSearch" type="search" placeholder="بحث باسم التيم أو المسؤول..." oninput="renderTeamsTable()">
+            <button class="secondary-outline-btn" onclick="loadTeams()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>اسم التيم</th>
+                  <th>المسؤول</th>
+                  <th>رقم المسؤول</th>
+                  <th>الحالة</th>
+                  <th>عدد الأعضاء</th>
+                  <th>الأعضاء</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+
+              <tbody id="teamsTableBody">
+                <tr>
+                  <td colspan="7">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-attendance" class="page">
+        <div class="section-header">
+          <div>
+            <h2>الحضور والانصراف</h2>
+            <p>تسجيل حضور أو انصراف الموظفين مع الوقت والموقع.</p>
+          </div>
+
+          <button class="primary-btn" onclick="loadAttendance()">تحديث الحضور</button>
+        </div>
+
+        <section class="cards-grid attendance-grid">
+          <div class="card">
+            <span>إجمالي عمليات اليوم</span>
+            <strong id="attendanceTotalToday">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>حضور اليوم</span>
+            <strong id="attendanceCheckInToday">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>انصراف اليوم</span>
+            <strong id="attendanceCheckOutToday">0</strong>
+          </div>
+        </section>
+
+        <div class="form-card">
+          <div class="form-grid">
+            <label>
+              الموظف
+              <select id="attendanceEmployee"></select>
+            </label>
+
+            <label>
+              نوع العملية
+              <select id="attendanceType">
+                <option value="حضور">حضور</option>
+                <option value="انصراف">انصراف</option>
+              </select>
+            </label>
+
+            <label>
+              الإحداثيات
+              <input id="attendanceCoordinates" type="text" placeholder="33.3152, 44.3661">
+            </label>
+
+            <label class="wide">
+              ملاحظة
+              <textarea id="attendanceNote" rows="2" placeholder="ملاحظة اختيارية"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="secondary-outline-btn" onclick="getCurrentLocation()">جلب موقعي</button>
+            <button class="primary-btn" onclick="saveAttendance('حضور')">تسجيل حضور</button>
+            <button class="secondary-outline-btn" onclick="saveAttendance('انصراف')">تسجيل انصراف</button>
+            <button class="secondary-outline-btn" onclick="resetAttendanceForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="attendanceSearch" type="search" placeholder="بحث باسم الموظف أو التيم..." oninput="renderAttendanceTable()">
+            <button class="secondary-outline-btn" onclick="loadAttendance()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموظف</th>
+                  <th>التيم</th>
+                  <th>العملية</th>
+                  <th>الوقت</th>
+                  <th>الخريطة</th>
+                  <th>الحالة</th>
+                  <th>ملاحظة</th>
+                </tr>
+              </thead>
+
+              <tbody id="attendanceTableBody">
+                <tr>
+                  <td colspan="7">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+            <section id="page-leaves" class="page">
+        <div class="section-header">
+          <div>
+            <h2>الإجازات</h2>
+            <p>إضافة طلب إجازة ومراجعة الإجازات المقبولة والمرفوضة.</p>
+          </div>
+
+          <button class="primary-btn" onclick="loadLeaves()">تحديث الإجازات</button>
+        </div>
+
+        <section class="cards-grid leaves-grid">
+          <div class="card">
+            <span>إجمالي الإجازات</span>
+            <strong id="leaveTotal">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>قيد المراجعة</span>
+            <strong id="leavePending">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>مقبولة</span>
+            <strong id="leaveApproved">0</strong>
+          </div>
+
+          <div class="card">
+            <span>مرفوضة</span>
+            <strong id="leaveRejected">0</strong>
+          </div>
+        </section>
+
+        <div class="form-card">
+          <h2>إضافة إجازة</h2>
+
+          <div class="form-grid">
+            <label>
+              الموظف
+              <select id="leaveEmployee"></select>
+            </label>
+
+            <label>
+              نوع الإجازة
+              <select id="leaveType">
+                <option value="إجازة سنوية">إجازة سنوية</option>
+                <option value="إجازة مرضية">إجازة مرضية</option>
+                <option value="إجازة طارئة">إجازة طارئة</option>
+                <option value="إجازة بدون راتب">إجازة بدون راتب</option>
+                <option value="استئذان">استئذان</option>
+                <option value="مهمة رسمية">مهمة رسمية</option>
+              </select>
+            </label>
+
+            <label>
+              من تاريخ
+              <input id="leaveStartDate" type="date">
+            </label>
+
+            <label>
+              إلى تاريخ
+              <input id="leaveEndDate" type="date">
+            </label>
+
+            <label class="wide">
+              ملاحظة
+              <textarea id="leaveNote" rows="2" placeholder="سبب الإجازة أو الملاحظة"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="saveLeave()">حفظ الإجازة</button>
+            <button class="secondary-outline-btn" onclick="resetLeaveForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <div class="form-card" id="leaveReviewBox">
+          <h2>مراجعة إجازة</h2>
+
+          <input type="hidden" id="reviewLeaveId">
+
+          <div class="form-grid">
+            <label>
+              الحالة
+              <select id="reviewLeaveStatus">
+                <option value="قيد المراجعة">قيد المراجعة</option>
+                <option value="مقبولة">مقبولة</option>
+                <option value="مرفوضة">مرفوضة</option>
+              </select>
+            </label>
+
+            <label class="wide">
+              ملاحظة المراجعة
+              <textarea id="reviewLeaveNote" rows="2" placeholder="سبب القبول أو الرفض"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="updateLeaveReview()">تحديث حالة الإجازة</button>
+            <button class="secondary-outline-btn" onclick="resetLeaveReviewForm()">تفريغ المراجعة</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="leaveSearch" type="search" placeholder="بحث بالموظف أو التيم أو نوع الإجازة..." oninput="renderLeavesTable()">
+            <button class="secondary-outline-btn" onclick="loadLeaves()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموظف</th>
+                  <th>التيم</th>
+                  <th>نوع الإجازة</th>
+                  <th>من تاريخ</th>
+                  <th>إلى تاريخ</th>
+                  <th>عدد الأيام</th>
+                  <th>الحالة</th>
+                  <th>الموافق</th>
+                  <th>ملاحظة</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+
+              <tbody id="leavesTableBody">
+                <tr>
+                  <td colspan="10">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+            <section id="page-reports" class="page">
+        <div class="section-header">
+          <div>
+            <h2>التقارير</h2>
+            <p>تقرير شهري للحضور والغياب والإجازات لكل موظف.</p>
+          </div>
+
+          <button class="primary-btn" onclick="loadMonthlyReport()">تحديث التقرير</button>
+        </div>
+
+        <div class="form-card">
+          <div class="form-grid">
+            <label>
+              اختر الشهر
+              <input id="reportMonth" type="month">
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="loadMonthlyReport()">عرض التقرير</button>
+          </div>
+        </div>
+
+        <section class="cards-grid reports-grid">
+          <div class="card">
+            <span>عدد الموظفين</span>
+            <strong id="reportEmployeesCount">0</strong>
+          </div>
+
+          <div class="card">
+            <span>أيام الدوام المطلوبة</span>
+            <strong id="reportRequiredDays">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>أيام الحضور</span>
+            <strong id="reportPresentDays">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>أيام الإجازات</span>
+            <strong id="reportLeaveDays">0</strong>
+          </div>
+
+          <div class="card">
+            <span>أيام الغياب</span>
+            <strong id="reportAbsentDays">0</strong>
+          </div>
+        </section>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="reportSearch" type="search" placeholder="بحث بالموظف أو التيم..." oninput="renderMonthlyReportTable()">
+            <button class="secondary-outline-btn" onclick="loadMonthlyReport()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموظف</th>
+                  <th>التيم</th>
+                  <th>الوظيفة</th>
+                  <th>تاريخ المباشرة</th>
+                  <th>أيام الدوام</th>
+                  <th>حضور</th>
+                  <th>إجازة</th>
+                  <th>غياب</th>
+                  <th>تواريخ الغياب</th>
+                </tr>
+              </thead>
+
+              <tbody id="monthlyReportTableBody">
+                <tr>
+                  <td colspan="9">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-bonuses" class="page">
+        <div class="section-header">
+          <div>
+            <h2>المكافآت</h2>
+            <p>إضافة مكافآت للموظفين عند جلب مشتركين جدد ومراجعتها.</p>
+          </div>
+
+          <button class="primary-btn" onclick="loadBonuses()">تحديث المكافآت</button>
+        </div>
+
+        <section class="cards-grid bonuses-grid">
+          <div class="card">
+            <span>إجمالي المكافآت</span>
+            <strong id="bonusTotal">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>قيد المراجعة</span>
+            <strong id="bonusPending">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>مقبولة</span>
+            <strong id="bonusApproved">0</strong>
+          </div>
+
+          <div class="card">
+            <span>مرفوضة</span>
+            <strong id="bonusRejected">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>مدفوعة</span>
+            <strong id="bonusPaid">0</strong>
+          </div>
+        </section>
+
+        <div class="form-card">
+          <h2>إضافة مكافأة</h2>
+
+          <div class="form-grid">
+            <label>
+              الموظف
+              <select id="bonusEmployee"></select>
+            </label>
+
+            <label>
+              اسم المشترك
+              <input id="bonusSubscriberName" type="text" placeholder="اسم المشترك">
+            </label>
+
+            <label>
+              رقم المشترك
+              <input id="bonusSubscriberPhone" type="text" placeholder="0770xxxxxxx">
+            </label>
+
+            <label>
+              يوزر / كود المشترك
+              <input id="bonusSubscriberCode" type="text" placeholder="اختياري">
+            </label>
+
+            <label>
+              المنطقة
+              <select id="bonusArea"></select>
+            </label>
+
+            <label>
+              الإحداثيات
+              <input id="bonusCoordinates" type="text" placeholder="33.3152, 44.3661">
+            </label>
+
+            <label>
+              قيمة المكافأة المقترحة
+              <input id="bonusProposedAmount" type="number" placeholder="مثلاً: 5000">
+            </label>
+
+            <label class="wide">
+              ملاحظة
+              <textarea id="bonusNote" rows="2" placeholder="ملاحظة اختيارية"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="secondary-outline-btn" onclick="getBonusLocation()">جلب موقعي</button>
+            <button class="primary-btn" onclick="saveBonus()">حفظ المكافأة</button>
+            <button class="secondary-outline-btn" onclick="resetBonusForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <div class="form-card" id="bonusReviewBox">
+          <h2>مراجعة مكافأة</h2>
+
+          <input type="hidden" id="reviewBonusId">
+
+          <div class="form-grid">
+            <label>
+              الحالة
+              <select id="reviewBonusStatus">
+                <option value="قيد المراجعة">قيد المراجعة</option>
+                <option value="مقبولة">مقبولة</option>
+                <option value="مرفوضة">مرفوضة</option>
+                <option value="مدفوعة">مدفوعة</option>
+              </select>
+            </label>
+
+            <label>
+              قيمة المكافأة المعتمدة
+              <input id="reviewBonusApprovedAmount" type="number" placeholder="مثلاً: 5000">
+            </label>
+
+            <label class="wide">
+              ملاحظة المراجعة
+              <textarea id="reviewBonusNote" rows="2" placeholder="سبب القبول أو الرفض أو الدفع"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="updateBonusReview()">تحديث حالة المكافأة</button>
+            <button class="secondary-outline-btn" onclick="resetBonusReviewForm()">تفريغ المراجعة</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="bonusSearch" type="search" placeholder="بحث بالموظف أو المشترك أو الحالة..." oninput="renderBonusesTable()">
+            <button class="secondary-outline-btn" onclick="loadBonuses()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموظف</th>
+                  <th>التيم</th>
+                  <th>المشترك</th>
+                  <th>رقم المشترك</th>
+                  <th>اليوزر</th>
+                  <th>المنطقة</th>
+                  <th>المقترحة</th>
+                  <th>المعتمدة</th>
+                  <th>الحالة</th>
+                  <th>الخريطة</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+
+              <tbody id="bonusesTableBody">
+                <tr>
+                  <td colspan="11">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <div id="messageBox" class="message hidden"></div>
+
+  </div>
+
+  <?!= include('JavaScript'); ?>
+</body>
+</html>
