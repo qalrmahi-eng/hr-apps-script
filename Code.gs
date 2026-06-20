@@ -500,6 +500,73 @@ function getCurrentUser() {
   };
 }
 
+function getCurrentUserRole_() {
+  return normalizeRole_(getCurrentUser().role);
+}
+
+function getEmployeesRaw_() {
+  ensureEmployeesStartDateColumn_();
+
+  const ss = getSS_();
+  const sh = ss.getSheetByName('Employees');
+
+  if (!sh || sh.getLastRow() < 2) return [];
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 14).getDisplayValues();
+
+  return rows
+    .filter(row => String(row[0] || row[1] || row[2]).trim() !== '')
+    .map(row => ({
+      employee_id: row[0],
+      name: row[1],
+      phone: row[2],
+      status: row[3],
+      team_id: row[4],
+      team_name: row[5],
+      job: row[6],
+      supervisor: row[7],
+      address: row[8],
+      coordinates: row[9],
+      map_url: row[9] ? buildMapLink(row[9]) : '',
+      notes: row[11],
+      email: row[12],
+      start_date: row[13]
+    }));
+}
+
+function getTeamsRaw_() {
+  const ss = getSS_();
+  const sh = ss.getSheetByName('Teams');
+
+  if (!sh || sh.getLastRow() < 2) return [];
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getDisplayValues();
+
+  return rows
+    .filter(row => String(row[0] || row[1]).trim() !== '')
+    .map(row => ({
+      team_id: row[0],
+      team_name: row[1],
+      supervisor_employee_id: row[2],
+      supervisor_name: row[3],
+      supervisor_phone: row[4],
+      status: row[5],
+      notes: row[6]
+    }));
+}
+
+function hasTeamAccess_(team, user, role) {
+  if (role === 'Admin') return true;
+  if (role === 'Supervisor') {
+    const allowedTeamIds = getSupervisorTeamIds_(user);
+    return allowedTeamIds.includes(team.team_id) || team.team_id === user.team_id;
+  }
+  if (role === 'Employee') {
+    return team.team_id === user.team_id;
+  }
+  return false;
+}
+
 function requireAdmin_() {
   const user = getCurrentUser();
 
@@ -511,21 +578,27 @@ function requireAdmin_() {
 }
 
 function getDashboardData() {
-  const ss = getSS_();
   const user = getCurrentUser();
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy/MM/dd');
+  const role = normalizeRole_(user.role);
+  const hasAccess = user.authorized && ['Admin', 'Supervisor', 'Employee'].includes(role);
+
+  const employees = getEmployees();
+  const teams = getTeams();
+  const attendanceToday = hasAccess ? getAttendanceToday() : [];
+  const bonuses = hasAccess ? getBonusesRecent(500) : [];
 
   return {
     app: APP,
     user,
     today,
     counts: {
-      employees: countNonEmpty_(ss, 'Employees', 2),
-      teams: countNonEmpty_(ss, 'Teams', 2),
-      users: countNonEmpty_(ss, 'Users', 2),
-      attendanceToday: countAttendanceToday_(ss, today),
-      bonusesPending: countByValue_(ss, 'Bonuses', 15, 'قيد المراجعة'),
-      bonusesApproved: countByValue_(ss, 'Bonuses', 15, 'مقبولة')
+      employees: employees.length,
+      teams: teams.length,
+      users: user.authorized ? 1 : 0,
+      attendanceToday: attendanceToday.length,
+      bonusesPending: bonuses.filter(row => row.status === 'قيد المراجعة').length,
+      bonusesApproved: bonuses.filter(row => row.status === 'مقبولة').length
     }
   };
 }
@@ -553,14 +626,32 @@ function countByValue_(ss, sheetName, col, value) {
 }
 
 function countAttendanceToday_(ss, today) {
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
   const sh = ss.getSheetByName('Attendance');
 
   if (!sh || sh.getLastRow() < 2) return 0;
+  if (!['Admin', 'Supervisor', 'Employee'].includes(role)) return 0;
 
-  return sh
-    .getRange(2, 6, sh.getLastRow() - 1, 1)
-    .getDisplayValues()
-    .filter(row => String(row[0]).trim() === today).length;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 15).getDisplayValues();
+
+  return rows
+    .filter(row => {
+      const rowDate = String(row[5] || '').trim();
+      if (rowDate !== today) return false;
+
+      if (role === 'Admin') return true;
+      if (role === 'Employee') {
+        return String(row[1] || '').trim() === user.employee_id;
+      }
+      if (role === 'Supervisor') {
+        const allowedTeamIds = getSupervisorTeamIds_(user);
+        return allowedTeamIds.includes(String(row[3] || '').trim());
+      }
+
+      return false;
+    })
+    .length;
 }
 
 /*******************************
@@ -599,213 +690,6 @@ function getLists() {
  * EMPLOYEES
  *******************************/
 
-function getEmployees() {
-  ensureEmployeesEmailColumn_();
-
-  const ss = getSS_();
-  const sh = ss.getSheetByName('Employees');
-
-  if (!sh || sh.getLastRow() < 2) return [];
-
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 13).getDisplayValues();
-
-  return rows
-    .filter(row => String(row[0] || row[1] || row[2]).trim() !== '')
-    .map(row => ({
-      employee_id: row[0],
-      name: row[1],
-      phone: row[2],
-      status: row[3],
-      team_id: row[4],
-      team_name: row[5],
-      job: row[6],
-      supervisor: row[7],
-      address: row[8],
-      coordinates: row[9],
-      map_url: row[9] ? buildMapLink(row[9]) : '',
-      notes: row[11],
-      email: row[12]
-    }));
-}
-
-function getEmployeeOptions() {
-  return getEmployees()
-    .filter(emp => emp.status !== 'موقوف' && emp.status !== 'منتهي')
-    .map(emp => ({
-      employee_id: emp.employee_id,
-      name: emp.name,
-      phone: emp.phone,
-      team_id: emp.team_id,
-      team_name: emp.team_name
-    }));
-}
-
-function addEmployee(data) {
-  requireAdmin_();
-  ensureEmployeesEmailColumn_();
-
-  const ss = getSS_();
-  const sh = ss.getSheetByName('Employees');
-
-  if (!sh) throw new Error('ورقة Employees غير موجودة. شغل setupDatabase أولاً.');
-
-  const cleaned = cleanEmployeeData_(data);
-
-  if (!cleaned.name) throw new Error('اسم الموظف مطلوب.');
-  if (!cleaned.phone) throw new Error('رقم الهاتف مطلوب.');
-
-  if (phoneExists_(cleaned.phone, null)) {
-    throw new Error('رقم الهاتف موجود مسبقاً لموظف آخر.');
-  }
-
-  if (cleaned.email && !isValidEmail_(cleaned.email)) {
-    throw new Error('صيغة الإيميل غير صحيحة.');
-  }
-
-  if (cleaned.email && employeeEmailExists_(cleaned.email, null)) {
-    throw new Error('الإيميل موجود مسبقاً لموظف آخر.');
-  }
-
-  const team = getTeamById_(cleaned.team_id);
-  const employeeId = generateId('EMP');
-  const row = getFirstEmptyDataRow_(sh, 1);
-
-  sh.getRange(row, 1, 1, 13).setValues([[
-    employeeId,
-    cleaned.name,
-    cleaned.phone,
-    cleaned.status || 'نشط',
-    cleaned.team_id || '',
-    team ? team.team_name : '',
-    cleaned.job || '',
-    team ? team.supervisor_name : '',
-    cleaned.address || '',
-    cleaned.coordinates || '',
-    '',
-    cleaned.notes || '',
-    cleaned.email || ''
-  ]]);
-
-  setEmployeeMapFormula_(sh, row);
-
-  logAction('ADD_EMPLOYEE', 'Employees', employeeId, JSON.stringify(cleaned));
-
-  return {
-    success: true,
-    message: 'تمت إضافة الموظف بنجاح',
-    employee_id: employeeId
-  };
-}
-
-function updateEmployee(data) {
-  requireAdmin_();
-  ensureEmployeesEmailColumn_();
-
-  const ss = getSS_();
-  const sh = ss.getSheetByName('Employees');
-
-  if (!sh) throw new Error('ورقة Employees غير موجودة.');
-
-  const cleaned = cleanEmployeeData_(data);
-
-  if (!cleaned.employee_id) throw new Error('employee_id مفقود.');
-  if (!cleaned.name) throw new Error('اسم الموظف مطلوب.');
-  if (!cleaned.phone) throw new Error('رقم الهاتف مطلوب.');
-
-  if (phoneExists_(cleaned.phone, cleaned.employee_id)) {
-    throw new Error('رقم الهاتف موجود مسبقاً لموظف آخر.');
-  }
-
-  if (cleaned.email && !isValidEmail_(cleaned.email)) {
-    throw new Error('صيغة الإيميل غير صحيحة.');
-  }
-
-  if (cleaned.email && employeeEmailExists_(cleaned.email, cleaned.employee_id)) {
-    throw new Error('الإيميل موجود مسبقاً لموظف آخر.');
-  }
-
-  const row = findRowById_(sh, 1, cleaned.employee_id);
-
-  if (!row) throw new Error('لم يتم العثور على الموظف.');
-
-  const team = getTeamById_(cleaned.team_id);
-
-  sh.getRange(row, 1, 1, 13).setValues([[
-    cleaned.employee_id,
-    cleaned.name,
-    cleaned.phone,
-    cleaned.status || 'نشط',
-    cleaned.team_id || '',
-    team ? team.team_name : '',
-    cleaned.job || '',
-    team ? team.supervisor_name : '',
-    cleaned.address || '',
-    cleaned.coordinates || '',
-    '',
-    cleaned.notes || '',
-    cleaned.email || ''
-  ]]);
-
-  setEmployeeMapFormula_(sh, row);
-
-  logAction('UPDATE_EMPLOYEE', 'Employees', cleaned.employee_id, JSON.stringify(cleaned));
-
-  return {
-    success: true,
-    message: 'تم تحديث بيانات الموظف بنجاح'
-  };
-}
-
-function cleanEmployeeData_(data) {
-  data = data || {};
-
-  return {
-    employee_id: String(data.employee_id || '').trim(),
-    name: String(data.name || '').trim(),
-    phone: String(data.phone || '').trim(),
-    status: String(data.status || 'نشط').trim(),
-    team_id: String(data.team_id || '').trim(),
-    job: String(data.job || '').trim(),
-    address: String(data.address || '').trim(),
-    coordinates: String(data.coordinates || '').trim(),
-    notes: String(data.notes || '').trim(),
-    email: String(data.email || '').trim().toLowerCase()
-  };
-}
-
-function phoneExists_(phone, ignoreEmployeeId) {
-  if (!phone) return false;
-
-  return getEmployees().some(emp =>
-    String(emp.phone).trim() === String(phone).trim() &&
-    (!ignoreEmployeeId || emp.employee_id !== ignoreEmployeeId)
-  );
-}
-
-function employeeEmailExists_(email, ignoreEmployeeId) {
-  if (!email) return false;
-
-  return getEmployees().some(emp =>
-    String(emp.email || '').trim().toLowerCase() === String(email).trim().toLowerCase() &&
-    (!ignoreEmployeeId || emp.employee_id !== ignoreEmployeeId)
-  );
-}
-
-function isValidEmail_(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
-}
-
-function getEmployeeById_(employeeId) {
-  if (!employeeId) return null;
-  return getEmployees().find(emp => emp.employee_id === employeeId) || null;
-}
-
-function setEmployeeMapFormula_(sheet, row) {
-  sheet
-    .getRange(row, 11)
-    .setFormula(`=IF(J${row}="","",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(J${row}),"فتح"))`);
-}
-
 /*******************************
  * TEAMS
  *******************************/
@@ -818,8 +702,10 @@ function getTeams() {
 
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getDisplayValues();
   const employees = getEmployees();
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
 
-  return rows
+  const teams = rows
     .filter(row => String(row[0] || row[1]).trim() !== '')
     .map(row => {
       const teamId = row[0];
@@ -840,6 +726,12 @@ function getTeams() {
         members_names: members.map(emp => emp.name).join('، ')
       };
     });
+
+  if (role === 'Admin') {
+    return teams;
+  }
+
+  return teams.filter(team => hasTeamAccess_(team, user, role));
 }
 
 function getTeamOptions() {
@@ -1080,7 +972,7 @@ function getSupervisorTeamIds_(user) {
   }
 
   if (user.employee_id) {
-    const teams = getTeams();
+    const teams = getTeamsRaw_();
 
     teams.forEach(team => {
       if (team.supervisor_employee_id === user.employee_id && team.team_id) {
@@ -1177,6 +1069,11 @@ function addAttendance(data) {
 }
 
 function getAttendanceToday() {
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
+
+  if (!['Admin', 'Supervisor', 'Employee'].includes(role)) return [];
+
   const ss = getSS_();
   const sh = ss.getSheetByName('Attendance');
 
@@ -1189,6 +1086,17 @@ function getAttendanceToday() {
 
   return rows
     .filter(row => String(row[5]).trim() === today)
+    .filter(row => {
+      if (role === 'Admin') return true;
+      if (role === 'Employee') {
+        return String(row[1] || '').trim() === user.employee_id;
+      }
+      if (role === 'Supervisor') {
+        const allowedTeamIds = getSupervisorTeamIds_(user);
+        return allowedTeamIds.includes(String(row[3] || '').trim());
+      }
+      return false;
+    })
     .map(row => ({
       attendance_id: row[0],
       employee_id: row[1],
@@ -1207,6 +1115,11 @@ function getAttendanceToday() {
 }
 
 function getAttendanceRecent(limit) {
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
+
+  if (!['Admin', 'Supervisor', 'Employee'].includes(role)) return [];
+
   const ss = getSS_();
   const sh = ss.getSheetByName('Attendance');
 
@@ -1218,10 +1131,21 @@ function getAttendanceRecent(limit) {
   const startRow = Math.max(2, lastRow - limit + 1);
   const numRows = lastRow - startRow + 1;
 
-  const rows = sh.getRange(startRow, 1, numRows, 15).getDisplayValues();
+  let rows = sh.getRange(startRow, 1, numRows, 15).getDisplayValues();
 
-  return rows
+  rows = rows
     .filter(row => String(row[0]).trim() !== '')
+    .filter(row => {
+      if (role === 'Admin') return true;
+      if (role === 'Employee') {
+        return String(row[1] || '').trim() === user.employee_id;
+      }
+      if (role === 'Supervisor') {
+        const allowedTeamIds = getSupervisorTeamIds_(user);
+        return allowedTeamIds.includes(String(row[3] || '').trim());
+      }
+      return false;
+    })
     .map(row => ({
       attendance_id: row[0],
       employee_id: row[1],
@@ -1237,6 +1161,8 @@ function getAttendanceRecent(limit) {
       note: row[11]
     }))
     .reverse();
+
+  return rows;
 }
 
 function getAttendanceSummary() {
@@ -1531,53 +1457,38 @@ function getFirstEmptyDataRow_(sheet, keyCol) {
   return maxRows + 1;
 }
 
-function compactEmployeesSheet() {
-  const ss = getSS_();
-  const sh = ss.getSheetByName('Employees');
-
-  if (!sh) {
-    throw new Error('ورقة Employees غير موجودة.');
-  }
-
-  const employees = getEmployees()
-    .filter(emp => emp.employee_id && !String(emp.employee_id).startsWith('TEST-'));
-
-  sh.getRange(2, 1, sh.getMaxRows() - 1, 13).clearContent();
-
-  if (!employees.length) {
-    return {
-      success: true,
-      message: 'لا توجد بيانات موظفين لنقلها.'
-    };
-  }
-
-  const rows = employees.map(emp => [
-    emp.employee_id,
-    emp.name,
-    emp.phone,
-    emp.status,
-    emp.team_id,
-    emp.team_name,
-    emp.job,
-    emp.supervisor,
-    emp.address,
-    emp.coordinates,
-    '',
-    emp.notes,
-    emp.email
-  ]);
-
-  sh.getRange(2, 1, rows.length, 13).setValues(rows);
-
-  for (let i = 0; i < rows.length; i++) {
-    setEmployeeMapFormula_(sh, i + 2);
-  }
-
-  return {
-    success: true,
-    message: 'تم نقل بيانات الموظفين إلى أعلى جدول Employees. العدد: ' + employees.length
-  };
+function getEmployeeById_(employeeId) {
+  if (!employeeId) return null;
+  const employees = getEmployeesRaw_();
+  return employees.find(emp => emp.employee_id === employeeId) || null;
 }
+
+function phoneExists_(phone, ignoreEmployeeId) {
+  if (!phone) return false;
+  const employees = getEmployeesRaw_();
+  const phoneStr = String(phone || '').trim();
+  return employees.some(emp =>
+    String(emp.phone || '').trim() === phoneStr &&
+    (!ignoreEmployeeId || emp.employee_id !== ignoreEmployeeId)
+  );
+}
+
+function employeeEmailExists_(email, ignoreEmployeeId) {
+  if (!email) return false;
+  const employees = getEmployeesRaw_();
+  const emailStr = String(email || '').trim().toLowerCase();
+  return employees.some(emp =>
+    String(emp.email || '').trim().toLowerCase() === emailStr &&
+    (!ignoreEmployeeId || emp.employee_id !== ignoreEmployeeId)
+  );
+}
+
+function setEmployeeMapFormula_(sheet, row) {
+  sheet
+    .getRange(row, 11)
+    .setFormula(`=IF(J${row}="","",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(J${row}),"فتح"))`);
+}
+
 /*******************************
  * BONUSES
  *******************************/
@@ -2038,33 +1949,27 @@ function isValidDateText_(dateText) {
 }
 
 function getEmployees() {
-  ensureEmployeesStartDateColumn_();
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
+  const employees = getEmployeesRaw_();
 
-  const ss = getSS_();
-  const sh = ss.getSheetByName('Employees');
+  if (role === 'Admin') {
+    return employees;
+  }
 
-  if (!sh || sh.getLastRow() < 2) return [];
+  if (role === 'Supervisor') {
+    const allowedTeamIds = getSupervisorTeamIds_(user);
+    return employees.filter(emp =>
+      emp.employee_id === user.employee_id ||
+      (emp.team_id && allowedTeamIds.includes(emp.team_id))
+    );
+  }
 
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 14).getDisplayValues();
+  if (role === 'Employee') {
+    return employees.filter(emp => emp.employee_id === user.employee_id);
+  }
 
-  return rows
-    .filter(row => String(row[0] || row[1] || row[2]).trim() !== '')
-    .map(row => ({
-      employee_id: row[0],
-      name: row[1],
-      phone: row[2],
-      status: row[3],
-      team_id: row[4],
-      team_name: row[5],
-      job: row[6],
-      supervisor: row[7],
-      address: row[8],
-      coordinates: row[9],
-      map_url: row[9] ? buildMapLink(row[9]) : '',
-      notes: row[11],
-      email: row[12],
-      start_date: row[13]
-    }));
+  return [];
 }
 
 function addEmployee(data) {
@@ -2212,6 +2117,7 @@ function cleanEmployeeData_(data) {
 }
 
 function compactEmployeesSheet() {
+  requireAdmin_();
   ensureEmployeesStartDateColumn_();
 
   const ss = getSS_();
@@ -2221,7 +2127,7 @@ function compactEmployeesSheet() {
     throw new Error('ورقة Employees غير موجودة.');
   }
 
-  const employees = getEmployees()
+  const employees = getEmployeesRaw_()
     .filter(emp => emp.employee_id && !String(emp.employee_id).startsWith('TEST-'));
 
   sh.getRange(2, 1, sh.getMaxRows() - 1, 14).clearContent();

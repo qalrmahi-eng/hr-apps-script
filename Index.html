@@ -42,13 +42,13 @@
     </section>
 
     <nav class="tabs">
-      <button class="tab active" onclick="showPage('dashboard', this)">الرئيسية</button>
-      <button class="tab" onclick="showPage('employees', this)">الموظفين</button>
-      <button class="tab" onclick="showPage('teams', this)">التيمات</button>
-      <button class="tab" onclick="showPage('attendance', this)">الحضور</button>
-      <button class="tab" onclick="showPage('leaves', this)">الإجازات</button>
-      <button class="tab" onclick="showPage('reports', this)">التقارير</button>
-      <button class="tab" onclick="showPage('bonuses', this)">المكافآت</button>
+      <button id="tab-dashboard" class="tab active" onclick="showPage('dashboard', this)">الرئيسية</button>
+      <button id="tab-employees" class="tab" onclick="showPage('employees', this)">الموظفين</button>
+      <button id="tab-teams" class="tab" onclick="showPage('teams', this)">التيمات</button>
+      <button id="tab-attendance" class="tab" onclick="showPage('attendance', this)">الحضور</button>
+      <button id="tab-leaves" class="tab" onclick="showPage('leaves', this)">الإجازات</button>
+      <button id="tab-reports" class="tab" onclick="showPage('reports', this)">التقارير</button>
+      <button id="tab-bonuses" class="tab" onclick="showPage('bonuses', this)">المكافآت</button>
     </nav>
 
     <main>
@@ -106,7 +106,7 @@
             <p>إضافة وتعديل وبحث عن الموظفين.</p>
           </div>
 
-          <button class="primary-btn" onclick="resetEmployeeForm()">موظف جديد</button>
+          <button id="newEmployeeButton" class="primary-btn" onclick="resetEmployeeForm()">موظف جديد</button>
         </div>
 
         <div class="form-card">
@@ -207,7 +207,7 @@
             <p>إضافة تيم وتحديد مسؤوله وعرض عدد الأعضاء.</p>
           </div>
 
-          <button class="primary-btn" onclick="resetTeamForm()">تيم جديد</button>
+          <button id="newTeamButton" class="primary-btn" onclick="resetTeamForm()">تيم جديد</button>
         </div>
 
         <div class="form-card">

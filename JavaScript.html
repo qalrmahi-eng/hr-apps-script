@@ -78,6 +78,58 @@
     return 'Guest';
   }
 
+  function getAllowedTabsByRole(role) {
+    const roles = {
+      Admin: ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'],
+      Supervisor: ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'],
+      Employee: ['dashboard', 'employees', 'attendance', 'leaves', 'reports', 'bonuses'],
+      Guest: ['dashboard']
+    };
+
+    return roles[role] || ['dashboard'];
+  }
+
+  function applyRolePrivacy() {
+    const role = getCurrentUiRole_();
+    const allowedTabs = getAllowedTabsByRole(role);
+
+    ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'].forEach(tabKey => {
+      const tab = document.getElementById('tab-' + tabKey);
+      const page = document.getElementById('page-' + tabKey);
+      const visible = allowedTabs.includes(tabKey);
+
+      if (tab) {
+        tab.style.display = visible ? 'inline-block' : 'none';
+      }
+
+      if (page) {
+        page.style.display = visible ? '' : 'none';
+      }
+    });
+
+    const newEmployeeButton = document.getElementById('newEmployeeButton');
+    const newTeamButton = document.getElementById('newTeamButton');
+
+    if (newEmployeeButton) {
+      newEmployeeButton.style.display = role === 'Admin' ? 'inline-block' : 'none';
+    }
+
+    if (newTeamButton) {
+      newTeamButton.style.display = role === 'Admin' ? 'inline-block' : 'none';
+    }
+
+    const activePage = document.querySelector('.page.active-page');
+    const activePageKey = activePage ? activePage.id.replace('page-', '') : 'dashboard';
+
+    if (!allowedTabs.includes(activePageKey)) {
+      showPage('dashboard', document.getElementById('tab-dashboard'));
+    }
+
+    toggleSyncUsersButton();
+    toggleBonusReviewBox();
+    toggleLeaveReviewBox();
+  }
+
   /*******************************
    * LISTS
    *******************************/
@@ -152,6 +204,7 @@
 
     if (!body) return;
 
+    const canEdit = getCurrentUiRole_() === 'Admin';
     const searchInput = document.getElementById('employeeSearch');
     const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
 
@@ -180,6 +233,10 @@
         ? `<a class="map-link" href="${escapeAttr(emp.map_url)}" target="_blank">فتح</a>`
         : '-';
 
+      const actionButton = canEdit
+        ? `<button class="secondary-outline-btn small-btn" onclick="editEmployee('${escapeAttr(emp.employee_id)}')">تعديل</button>`
+        : '-';
+
       return `
         <tr>
           <td>${escapeHtml(emp.name)}</td>
@@ -191,7 +248,7 @@
           <td>${map}</td>
           <td>
             <div class="row-actions">
-              <button class="secondary-outline-btn small-btn" onclick="editEmployee('${escapeAttr(emp.employee_id)}')">تعديل</button>
+              ${actionButton}
             </div>
           </td>
         </tr>
@@ -261,6 +318,7 @@
 
     if (!body) return;
 
+    const canEdit = getCurrentUiRole_() === 'Admin';
     const searchInput = document.getElementById('teamSearch');
     const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
 
@@ -283,6 +341,10 @@
     }
 
     body.innerHTML = teams.map(team => {
+      const actionButton = canEdit
+        ? `<button class="secondary-outline-btn small-btn" onclick="editTeam('${escapeAttr(team.team_id)}')">تعديل</button>`
+        : '-';
+
       return `
         <tr>
           <td>${escapeHtml(team.team_name)}</td>
@@ -293,7 +355,7 @@
           <td>${escapeHtml(team.members_names || '-')}</td>
           <td>
             <div class="row-actions">
-              <button class="secondary-outline-btn small-btn" onclick="editTeam('${escapeAttr(team.team_id)}')">تعديل</button>
+              ${actionButton}
             </div>
           </td>
         </tr>
@@ -363,6 +425,18 @@
    *******************************/
 
   function loadAttendance() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.attendance = [];
+      renderAttendanceTable();
+      appState.attendanceSummary = {
+        totalToday: 0,
+        checkInToday: 0,
+        checkOutToday: 0
+      };
+      renderAttendanceSummary();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (rows) {
         appState.attendance = rows || [];
@@ -386,6 +460,12 @@
   }
 
   function loadAttendanceEmployees() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.attendanceEmployees = [];
+      fillAttendanceEmployeeSelect();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (employees) {
         appState.attendanceEmployees = employees || [];
@@ -661,6 +741,20 @@
    *******************************/
 
   function loadBonuses() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.bonuses = [];
+      renderBonusesTable();
+      appState.bonusSummary = {
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+        paid: 0
+      };
+      renderBonusSummary();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (rows) {
         appState.bonuses = rows || [];
@@ -686,6 +780,12 @@
   }
 
   function loadBonusEmployees() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.bonusEmployees = [];
+      fillBonusEmployeeSelect();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (employees) {
         appState.bonusEmployees = employees || [];
@@ -1074,12 +1174,20 @@
       .withSuccessHandler(function (data) {
         appState.dashboard = data || null;
         renderDashboard(data);
-        fillAttendanceEmployeeSelect();
-        fillBonusEmployeeSelect();
-        fillLeaveEmployeeSelect();
-        toggleSyncUsersButton();
-        toggleBonusReviewBox();
-        toggleLeaveReviewBox();
+
+        const role = getCurrentUiRole_();
+
+        if (['Admin', 'Supervisor', 'Employee'].includes(role)) {
+          loadAttendanceEmployees();
+          loadBonusEmployees();
+          loadLeaveEmployees();
+          loadAttendance();
+          loadBonuses();
+          loadLeaves();
+          loadMonthlyReport();
+        }
+
+        applyRolePrivacy();
       })
       .withFailureHandler(showError)
       .getDashboardData();
@@ -1090,6 +1198,19 @@
    *******************************/
 
   function loadLeaves() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.leaves = [];
+      renderLeavesTable();
+      appState.leaveSummary = {
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0
+      };
+      renderLeaveSummary();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (rows) {
         appState.leaves = rows || [];
@@ -1114,6 +1235,12 @@
   }
 
   function loadLeaveEmployees() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.leaveEmployees = [];
+      fillLeaveEmployeeSelect();
+      return;
+    }
+
     google.script.run
       .withSuccessHandler(function (employees) {
         appState.leaveEmployees = employees || [];
@@ -1340,12 +1467,6 @@
     loadLists();
     loadEmployees();
     loadTeams();
-    loadAttendance();
-    loadAttendanceEmployees();
-    loadBonuses();
-    loadBonusEmployees();
-    loadLeaves();
-    loadLeaveEmployees();
     loadMonthlyReport();
   }
 
@@ -1368,6 +1489,13 @@
   }
 
   function loadMonthlyReport() {
+    if (getCurrentUiRole_() === 'Guest') {
+      appState.monthlyReport = null;
+      renderMonthlyReportSummary();
+      renderMonthlyReportTable();
+      return;
+    }
+
     const reportPage = document.getElementById('page-reports');
 
     if (!reportPage) return;
