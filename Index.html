@@ -46,6 +46,7 @@
       <button id="tab-employees" class="tab" onclick="showPage('employees', this)">الموظفين</button>
       <button id="tab-teams" class="tab" onclick="showPage('teams', this)">التيمات</button>
       <button id="tab-attendance" class="tab" onclick="showPage('attendance', this)">الحضور</button>
+      <button id="tab-daily-review" class="tab" onclick="showPage('daily-review', this)">مراجعة اليوم</button>
       <button id="tab-leaves" class="tab" onclick="showPage('leaves', this)">الإجازات</button>
       <button id="tab-reports" class="tab" onclick="showPage('reports', this)">التقارير</button>
       <button id="tab-bonuses" class="tab" onclick="showPage('bonuses', this)">المكافآت</button>
@@ -361,6 +362,119 @@
           </div>
         </div>
       </section>
+
+      <section id="page-daily-review" class="page">
+        <div class="section-header">
+          <div>
+            <h2>مراجعة الحضور والغياب</h2>
+            <p>مراجعة الأيام التي لم يسجل فيها الموظفون حضورهم وتحديد الحالة النهائية.</p>
+          </div>
+
+          <button class="primary-btn" onclick="loadDailyReviews()">تحديث القائمة</button>
+        </div>
+
+        <div class="form-card">
+          <input type="hidden" id="dailyReviewId">
+
+          <div class="form-grid">
+            <label>
+              التاريخ
+              <input id="dailyReviewDate" type="date">
+            </label>
+
+            <label>
+              الموظف
+              <select id="dailyReviewEmployee"></select>
+            </label>
+
+            <label>
+              الحالة النهائية
+              <select id="dailyReviewFinalStatus"></select>
+            </label>
+
+            <label>
+              حالة المراجعة
+              <select id="dailyReviewApprovalStatus"></select>
+            </label>
+
+            <label class="wide">
+              الملاحظة
+              <textarea id="dailyReviewNote" rows="2" placeholder="سبب القرار أو تفاصيل المراجعة"></textarea>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-btn" onclick="generateDailyReview()">توليد مراجعة اليوم</button>
+            <button class="secondary-outline-btn" onclick="loadDailyReviews()">تحديث القائمة</button>
+            <button class="primary-btn" onclick="saveDailyReview()">حفظ الحالة</button>
+            <button class="secondary-outline-btn" onclick="resetDailyReviewForm()">تفريغ</button>
+          </div>
+        </div>
+
+        <section class="cards-grid daily-review-grid">
+          <div class="card">
+            <span>إجمالي الحالات</span>
+            <strong id="dailyReviewTotal">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>قيد المراجعة</span>
+            <strong id="dailyReviewPending">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>مؤكد</span>
+            <strong id="dailyReviewConfirmed">0</strong>
+          </div>
+
+          <div class="card">
+            <span>ملغي</span>
+            <strong id="dailyReviewCanceled">0</strong>
+          </div>
+
+          <div class="card success">
+            <span>حضور يدوي</span>
+            <strong id="dailyReviewManualPresent">0</strong>
+          </div>
+
+          <div class="card warning">
+            <span>غياب مؤكد</span>
+            <strong id="dailyReviewConfirmedAbsence">0</strong>
+          </div>
+        </section>
+
+        <div class="table-card">
+          <div class="table-tools">
+            <input id="dailyReviewSearch" type="search" placeholder="بحث بالموظف أو التيم أو الحالة..." oninput="renderDailyReviewTable()">
+            <button class="secondary-outline-btn" onclick="loadDailyReviews()">تحديث القائمة</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموظف</th>
+                  <th>التيم</th>
+                  <th>التاريخ</th>
+                  <th>الحالة الأصلية</th>
+                  <th>الحالة النهائية</th>
+                  <th>حالة المراجعة</th>
+                  <th>المصدر</th>
+                  <th>الملاحظة</th>
+                  <th>المراجع</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+
+              <tbody id="dailyReviewTableBody">
+                <tr>
+                  <td colspan="10">لا توجد بيانات</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
             <section id="page-leaves" class="page">
         <div class="section-header">
           <div>
@@ -543,6 +657,11 @@
             <span>أيام الغياب</span>
             <strong id="reportAbsentDays">0</strong>
           </div>
+
+          <div class="card warning">
+            <span>قيد المراجعة</span>
+            <strong id="reportPendingReviewDays">0</strong>
+          </div>
         </section>
 
         <div class="table-card">
@@ -563,13 +682,15 @@
                   <th>حضور</th>
                   <th>إجازة</th>
                   <th>غياب</th>
+                  <th>قيد المراجعة</th>
                   <th>تواريخ الغياب</th>
+                  <th>تواريخ قيد المراجعة</th>
                 </tr>
               </thead>
 
               <tbody id="monthlyReportTableBody">
                 <tr>
-                  <td colspan="9">لا توجد بيانات</td>
+                  <td colspan="11">لا توجد بيانات</td>
                 </tr>
               </tbody>
             </table>
@@ -734,23 +855,6 @@
       </section>
 
     </main>
-
-    <div id="employeeMapModal" class="employee-map-modal hidden" aria-hidden="true">
-      <div class="employee-map-content" role="dialog" aria-modal="true" aria-labelledby="employeeMapTitle">
-        <div class="employee-map-header">
-          <h2 id="employeeMapTitle">الموقع</h2>
-          <button class="employee-map-close" type="button" onclick="closeEmployeeMap()" aria-label="إغلاق">×</button>
-        </div>
-
-        <div class="employee-map-frame-wrap">
-          <iframe id="employeeMapFrame" title="خريطة موقع الموظف" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-        </div>
-
-        <a id="employeeMapFallback" class="employee-map-fallback" href="#" target="_blank" rel="noopener">
-          فتح في خرائط Google
-        </a>
-      </div>
-    </div>
 
     <div id="messageBox" class="message hidden"></div>
 

@@ -15,7 +15,9 @@
       totalToday: 0,
       checkInToday: 0,
       checkOutToday: 0
-    }
+    },
+    dailyReviews: [],
+    dailyReviewEmployees: []
   };
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -80,8 +82,8 @@
 
   function getAllowedTabsByRole(role) {
     const roles = {
-      Admin: ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'],
-      Supervisor: ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'],
+      Admin: ['dashboard', 'employees', 'teams', 'attendance', 'daily-review', 'leaves', 'reports', 'bonuses'],
+      Supervisor: ['dashboard', 'employees', 'teams', 'attendance', 'daily-review', 'leaves', 'reports', 'bonuses'],
       Employee: ['dashboard', 'employees', 'attendance', 'leaves', 'reports', 'bonuses'],
       Guest: ['dashboard']
     };
@@ -93,7 +95,7 @@
     const role = getCurrentUiRole_();
     const allowedTabs = getAllowedTabsByRole(role);
 
-    ['dashboard', 'employees', 'teams', 'attendance', 'leaves', 'reports', 'bonuses'].forEach(tabKey => {
+    ['dashboard', 'employees', 'teams', 'attendance', 'daily-review', 'leaves', 'reports', 'bonuses'].forEach(tabKey => {
       const tab = document.getElementById('tab-' + tabKey);
       const page = document.getElementById('page-' + tabKey);
       const visible = allowedTabs.includes(tabKey);
@@ -128,6 +130,7 @@
     toggleSyncUsersButton();
     toggleBonusReviewBox();
     toggleLeaveReviewBox();
+    toggleDailyReviewPage_();
   }
 
   /*******************************
@@ -149,6 +152,8 @@
     fillSelect('employeeJob', appState.lists.jobs || [], '');
     fillSelect('teamStatus', appState.lists.statuses || [], 'نشط');
     fillSelect('bonusArea', appState.lists.areas || [], '');
+    fillSelect('dailyReviewFinalStatus', appState.lists.dailyReviewFinalStatuses || [], '');
+    fillSelect('dailyReviewApprovalStatus', appState.lists.dailyReviewApprovalStatuses || [], 'قيد المراجعة');
   }
 
   function fillSelect(id, values, selectedValue) {
@@ -229,11 +234,9 @@
     }
 
     body.innerHTML = employees.map(emp => {
-      const mapArgs = [
-        escapeAttr(JSON.stringify(emp.coordinates || '')),
-        escapeAttr(JSON.stringify(emp.name || ''))
-      ];
-      const map = `<button class="secondary-outline-btn small-btn map-preview-btn" onclick="openEmployeeMap(${mapArgs.join(', ')})">عرض الموقع</button>`;
+      const map = emp.map_url
+        ? `<a class="map-link" href="${escapeAttr(emp.map_url)}" target="_blank">فتح</a>`
+        : '-';
 
       const actionButton = canEdit
         ? `<button class="secondary-outline-btn small-btn" onclick="editEmployee('${escapeAttr(emp.employee_id)}')">تعديل</button>`
@@ -724,62 +727,6 @@
     }, 4500);
   }
 
-  function parseCoordinates_(coordinates) {
-    const parts = String(coordinates || '').trim().split(',');
-
-    if (parts.length !== 2) return null;
-
-    const lat = Number(parts[0].trim());
-    const lng = Number(parts[1].trim());
-
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-
-    return {
-      lat: lat,
-      lng: lng
-    };
-  }
-
-  function openEmployeeMap(coordinates, employeeName) {
-    const parsed = parseCoordinates_(coordinates);
-
-    if (!parsed) {
-      showError('لا توجد إحداثيات لهذا الموظف');
-      return;
-    }
-
-    const modal = document.getElementById('employeeMapModal');
-    const title = document.getElementById('employeeMapTitle');
-    const iframe = document.getElementById('employeeMapFrame');
-    const fallback = document.getElementById('employeeMapFallback');
-
-    if (!modal || !title || !iframe || !fallback) return;
-
-    const query = parsed.lat + ',' + parsed.lng;
-
-    title.textContent = employeeName || 'الموقع';
-    iframe.src = 'https://maps.google.com/maps?q=' + encodeURIComponent(query) + '&z=15&output=embed';
-    fallback.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
-    fallback.classList.remove('hidden');
-    modal.classList.remove('hidden');
-    modal.setAttribute('aria-hidden', 'false');
-  }
-
-  function closeEmployeeMap() {
-    const modal = document.getElementById('employeeMapModal');
-    const iframe = document.getElementById('employeeMapFrame');
-
-    if (iframe) {
-      iframe.src = '';
-    }
-
-    if (modal) {
-      modal.classList.add('hidden');
-      modal.setAttribute('aria-hidden', 'true');
-    }
-  }
-
   function escapeHtml(value) {
     return String(value || '')
       .replace(/&/g, '&amp;')
@@ -792,9 +739,261 @@
   function escapeAttr(value) {
     return escapeHtml(value);
   }
-</script>
-<script>
+
   /*******************************
+   * DAILY REVIEW
+   *******************************/
+
+  function setDefaultDailyReviewDate_() {
+    const input = document.getElementById('dailyReviewDate');
+
+    if (!input || input.value) return;
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+
+    input.value = year + '-' + month + '-' + day;
+  }
+
+  function loadDailyReviewEmployees() {
+    if (!['Admin', 'Supervisor'].includes(getCurrentUiRole_())) {
+      appState.dailyReviewEmployees = [];
+      fillDailyReviewEmployeeSelect();
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(function (employees) {
+        appState.dailyReviewEmployees = employees || [];
+        fillDailyReviewEmployeeSelect();
+      })
+      .withFailureHandler(showError)
+      .getDailyReviewEmployees();
+  }
+
+  function fillDailyReviewEmployeeSelect() {
+    const select = document.getElementById('dailyReviewEmployee');
+
+    if (!select) return;
+
+    const oldValue = select.value;
+    select.innerHTML = '';
+
+    (appState.dailyReviewEmployees || []).forEach(emp => {
+      const option = document.createElement('option');
+      option.value = emp.employee_id;
+      option.textContent = emp.name + (emp.team_name ? ' - ' + emp.team_name : '');
+      select.appendChild(option);
+    });
+
+    if (!select.options.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'لا توجد خيارات';
+      select.appendChild(option);
+    }
+
+    if (oldValue) {
+      select.value = oldValue;
+    }
+  }
+
+  function generateDailyReview() {
+    setDefaultDailyReviewDate_();
+
+    const date = getValue('dailyReviewDate');
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم توليد مراجعة اليوم', 'success');
+        loadDailyReviews();
+      })
+      .withFailureHandler(showError)
+      .generateDailyReview(date);
+  }
+
+  function loadDailyReviews() {
+    if (!['Admin', 'Supervisor'].includes(getCurrentUiRole_())) {
+      appState.dailyReviews = [];
+      renderDailyReviewSummary();
+      renderDailyReviewTable();
+      return;
+    }
+
+    setDefaultDailyReviewDate_();
+
+    const date = getValue('dailyReviewDate');
+
+    google.script.run
+      .withSuccessHandler(function (rows) {
+        appState.dailyReviews = rows || [];
+        renderDailyReviewSummary();
+        renderDailyReviewTable();
+      })
+      .withFailureHandler(showError)
+      .getDailyReviewsByDate(date);
+  }
+
+  function renderDailyReviewSummary() {
+    const rows = appState.dailyReviews || [];
+
+    setText('dailyReviewTotal', rows.length);
+    setText('dailyReviewPending', rows.filter(row => row.approval_status === 'قيد المراجعة').length);
+    setText('dailyReviewConfirmed', rows.filter(row => row.approval_status === 'مؤكد').length);
+    setText('dailyReviewCanceled', rows.filter(row => row.approval_status === 'ملغي').length);
+    setText('dailyReviewManualPresent', rows.filter(row => row.final_status === 'حاضر يدوي').length);
+    setText('dailyReviewConfirmedAbsence', rows.filter(row => row.final_status === 'غائب مؤكد').length);
+  }
+
+  function renderDailyReviewTable() {
+    const body = document.getElementById('dailyReviewTableBody');
+
+    if (!body) return;
+
+    const searchInput = document.getElementById('dailyReviewSearch');
+    const keyword = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+    let rows = appState.dailyReviews || [];
+
+    if (keyword) {
+      rows = rows.filter(row => {
+        return [
+          row.employee_name,
+          row.team_name,
+          row.date,
+          row.raw_status,
+          row.final_status,
+          row.approval_status,
+          row.source,
+          row.note
+        ].join(' ').toLowerCase().includes(keyword);
+      });
+    }
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="10">لا توجد بيانات</td></tr>';
+      return;
+    }
+
+    body.innerHTML = rows.map(row => {
+      const rowClass = row.approval_status === 'قيد المراجعة'
+        ? 'daily-review-row-pending'
+        : row.approval_status === 'ملغي'
+          ? 'daily-review-row-canceled'
+          : 'daily-review-row-confirmed';
+
+      return `
+        <tr class="${rowClass}">
+          <td>${escapeHtml(row.employee_name)}</td>
+          <td>${escapeHtml(row.team_name || '-')}</td>
+          <td>${escapeHtml(row.date || '-')}</td>
+          <td>${escapeHtml(row.raw_status || '-')}</td>
+          <td>${dailyReviewChip_(row.final_status || '-')}</td>
+          <td>${dailyReviewChip_(row.approval_status || '-')}</td>
+          <td>${escapeHtml(row.source || '-')}</td>
+          <td>${escapeHtml(row.note || '-')}</td>
+          <td>${escapeHtml(row.reviewed_by || '-')}</td>
+          <td>
+            <div class="row-actions">
+              <button class="secondary-outline-btn small-btn" onclick="editDailyReview('${escapeAttr(row.review_id)}')">مراجعة</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function dailyReviewChip_(value) {
+    const status = String(value || '').trim();
+    let cls = 'neutral';
+
+    if (['مؤكد', 'حاضر', 'حاضر يدوي', 'مهمة خارجية', 'استئذان'].includes(status)) {
+      cls = 'active';
+    }
+
+    if (['قيد المراجعة', 'غائب مؤكد', 'غياب بعذر', 'غياب بدون عذر'].includes(status)) {
+      cls = 'warning';
+    }
+
+    if (status === 'ملغي') {
+      cls = 'paused';
+    }
+
+    return `<span class="chip ${cls}">${escapeHtml(status || '-')}</span>`;
+  }
+
+  function editDailyReview(reviewId) {
+    const review = (appState.dailyReviews || []).find(row => row.review_id === reviewId);
+
+    if (!review) {
+      showMessage('لم يتم العثور على المراجعة', 'error');
+      return;
+    }
+
+    setValue('dailyReviewId', review.review_id);
+    setValue('dailyReviewDate', normalizeDateForInput_(review.date));
+    setValue('dailyReviewEmployee', review.employee_id);
+    setValue('dailyReviewFinalStatus', review.final_status || '');
+    setValue('dailyReviewApprovalStatus', review.approval_status || 'قيد المراجعة');
+    setValue('dailyReviewNote', review.note || '');
+
+    const box = document.getElementById('page-daily-review');
+
+    if (box) {
+      box.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }
+  }
+
+  function saveDailyReview() {
+    const reviewId = getValue('dailyReviewId');
+    const data = {
+      review_id: reviewId,
+      date: getValue('dailyReviewDate'),
+      employee_id: getValue('dailyReviewEmployee'),
+      final_status: getValue('dailyReviewFinalStatus'),
+      approval_status: getValue('dailyReviewApprovalStatus'),
+      note: getValue('dailyReviewNote')
+    };
+
+    const runner = google.script.run
+      .withSuccessHandler(function (res) {
+        showMessage(res.message || 'تم حفظ مراجعة اليوم', 'success');
+        resetDailyReviewForm();
+        loadDailyReviews();
+      })
+      .withFailureHandler(showError);
+
+    if (reviewId) {
+      runner.updateDailyReview(data);
+    } else {
+      runner.addDailyReview(data);
+    }
+  }
+
+  function resetDailyReviewForm() {
+    setValue('dailyReviewId', '');
+    setDefaultDailyReviewDate_();
+    setValue('dailyReviewEmployee', '');
+    setValue('dailyReviewFinalStatus', '');
+    setValue('dailyReviewApprovalStatus', 'قيد المراجعة');
+    setValue('dailyReviewNote', '');
+  }
+
+  function toggleDailyReviewPage_() {
+    const role = getCurrentUiRole_();
+
+    if (!['Admin', 'Supervisor'].includes(role)) return;
+
+    setDefaultDailyReviewDate_();
+    loadDailyReviewEmployees();
+    loadDailyReviews();
+  }
+/*******************************
    * BONUSES
    *******************************/
 
@@ -1135,9 +1334,7 @@
 
     return `<span class="chip ${cls}">${escapeHtml(value)}</span>`;
   }
-</script>
-<script>
-  function normalizeDateForInput_(value) {
+function normalizeDateForInput_(value) {
     value = String(value || '').trim();
 
     if (!value) return '';
@@ -1225,9 +1422,7 @@
     setValue('employeeCoordinates', '');
     setValue('employeeNotes', '');
   }
-</script>
-<script>
-  function loadDashboard() {
+function loadDashboard() {
     google.script.run
       .withSuccessHandler(function (data) {
         appState.dashboard = data || null;
@@ -1518,13 +1713,12 @@
     const role = getCurrentUiRole_();
     box.style.display = ['Admin', 'Supervisor'].includes(role) ? 'block' : 'none';
   }
-</script>
-<script>
-  function refreshAll() {
+function refreshAll() {
     loadDashboard();
     loadLists();
     loadEmployees();
     loadTeams();
+    setDefaultDailyReviewDate_();
     loadMonthlyReport();
   }
 
@@ -1581,6 +1775,7 @@
     setText('reportPresentDays', totals.present_days || 0);
     setText('reportLeaveDays', totals.leave_days || 0);
     setText('reportAbsentDays', totals.absent_days || 0);
+    setText('reportPendingReviewDays', totals.pending_review_days || 0);
   }
 
   function renderMonthlyReportTable() {
@@ -1601,17 +1796,21 @@
           row.team_name,
           row.job,
           row.start_date,
-          row.absent_dates
+          row.absent_dates,
+          row.pending_review_dates
         ].join(' ').toLowerCase().includes(keyword);
       });
     }
 
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="9">لا توجد بيانات</td></tr>';
+      body.innerHTML = '<tr><td colspan="11">لا توجد بيانات</td></tr>';
       return;
     }
 
     body.innerHTML = rows.map(row => {
+      const absentDates = renderReportDateChips_(row.absent_dates, 'absent-date-chip');
+      const pendingDates = renderReportDateChips_(row.pending_review_dates, 'pending-review-date-chip');
+
       return `
         <tr>
           <td>${escapeHtml(row.employee_name)}</td>
@@ -1622,9 +1821,23 @@
           <td>${escapeHtml(row.present_days || 0)}</td>
           <td>${escapeHtml(row.leave_days || 0)}</td>
           <td>${escapeHtml(row.absent_days || 0)}</td>
-          <td>${escapeHtml(row.absent_dates || '-')}</td>
+          <td>${escapeHtml(row.pending_review_days || 0)}</td>
+          <td>${absentDates}</td>
+          <td>${pendingDates}</td>
         </tr>
       `;
     }).join('');
+  }
+
+  function renderReportDateChips_(datesText, chipClass) {
+    const dates = String(datesText || '').trim();
+
+    if (!dates) return '-';
+
+    return `<div class="report-date-list">${dates
+      .split(/\s*[،,]\s*/)
+      .filter(Boolean)
+      .map(date => `<span class="${chipClass}">${escapeHtml(date)}</span>`)
+      .join('')}</div>`;
   }
 </script>

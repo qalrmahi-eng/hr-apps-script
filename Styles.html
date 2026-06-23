@@ -312,6 +312,67 @@
     color: #334155;
   }
 
+  .chip.warning {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .daily-review-grid {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .daily-review-row-pending td {
+    background: #fffbeb;
+  }
+
+  .daily-review-row-confirmed td {
+    background: #f0fdf4;
+  }
+
+  .daily-review-row-canceled td {
+    background: #f8fafc;
+    color: #64748b;
+  }
+
+  #dailyReviewNote {
+    min-height: 72px;
+  }
+
+  #dailyReviewTableBody td:nth-child(8),
+  #monthlyReportTableBody td:nth-child(10),
+  #monthlyReportTableBody td:nth-child(11) {
+    max-width: 240px;
+  }
+
+  .report-date-list {
+    max-height: 88px;
+    overflow: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .absent-date-chip,
+  .pending-review-date-chip {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: bold;
+    direction: ltr;
+  }
+
+  .absent-date-chip {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+
+  .pending-review-date-chip {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
   .attendance-type-in {
     background: #dcfce7;
     color: #166534;
@@ -458,6 +519,7 @@
     .user-card,
     .cards-grid,
     .attendance-grid,
+    .daily-review-grid,
     .form-grid {
       grid-template-columns: 1fr;
     }
@@ -537,7 +599,7 @@
     }
   }
     .reports-grid {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
   }
 
   #reportMonth {

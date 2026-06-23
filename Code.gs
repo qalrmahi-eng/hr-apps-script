@@ -163,7 +163,11 @@ function setupDatabase() {
         'أنواع المهام',
         'حالات التوزيع',
         'الفترات',
-        'المناطق'
+        'المناطق',
+        'Daily Review raw_status',
+        'Daily Review final_status',
+        'Daily Review source',
+        'Daily Review approval_status'
       ]
     },
     {
@@ -182,8 +186,10 @@ function setupDatabase() {
   ];
 
   sheets.forEach(def => ensureSheet_(ss, def.name, def.headers, def.color));
+  setupDailyReviewSheet_(ss);
 
   fillDefaultLists_(ss);
+  ensureDailyReviewListValues_(ss);
   createDefaultAdmin_(ss);
   applyDataValidation_(ss);
   applyMapFormulas_(ss);
@@ -281,6 +287,110 @@ function fillDefaultLists_(ss) {
   }
 }
 
+function getDailyReviewHeaders_() {
+  return [
+    'review_id',
+    'date',
+    'employee_id',
+    'employee_name',
+    'team_id',
+    'team_name',
+    'raw_status',
+    'final_status',
+    'source',
+    'approval_status',
+    'note',
+    'created_by',
+    'created_at',
+    'reviewed_by',
+    'reviewed_at'
+  ];
+}
+
+function getDailyReviewRawStatuses_() {
+  return [
+    'has_attendance',
+    'has_leave',
+    'no_attendance'
+  ];
+}
+
+function getDailyReviewFinalStatuses_() {
+  return [
+    'حاضر',
+    'حاضر يدوي',
+    'غائب مؤكد',
+    'غياب بعذر',
+    'غياب بدون عذر',
+    'إجازة',
+    'مهمة خارجية',
+    'استئذان',
+    'ملغي'
+  ];
+}
+
+function getDailyReviewSources_() {
+  return [
+    'auto_suggested',
+    'manual'
+  ];
+}
+
+function getDailyReviewApprovalStatuses_() {
+  return [
+    'قيد المراجعة',
+    'مؤكد',
+    'ملغي'
+  ];
+}
+
+function setupDailyReviewSheet_(ss) {
+  ss = ss || getSS_();
+  ensureSheet_(ss, 'Daily_Review', getDailyReviewHeaders_(), '#0f766e');
+
+  const lists = ss.getSheetByName('Lists');
+
+  if (lists) {
+    setValidation_(ss, 'Daily_Review', 7, makeListRule_(lists, 11));
+    setValidation_(ss, 'Daily_Review', 8, makeListRule_(lists, 12));
+    setValidation_(ss, 'Daily_Review', 9, makeListRule_(lists, 13));
+    setValidation_(ss, 'Daily_Review', 10, makeListRule_(lists, 14));
+  }
+}
+
+function ensureDailyReviewListValues_(ss) {
+  ensureListValues_(ss, 11, getDailyReviewRawStatuses_());
+  ensureListValues_(ss, 12, getDailyReviewFinalStatuses_());
+  ensureListValues_(ss, 13, getDailyReviewSources_());
+  ensureListValues_(ss, 14, getDailyReviewApprovalStatuses_());
+}
+
+function ensureListValues_(ss, columnNumber, values) {
+  const sh = ss.getSheetByName('Lists');
+
+  if (!sh) return;
+
+  if (sh.getMaxColumns() < columnNumber) {
+    sh.insertColumnsAfter(sh.getMaxColumns(), columnNumber - sh.getMaxColumns());
+  }
+
+  const lastRow = Math.max(sh.getLastRow(), 1);
+  const existing = lastRow >= 2
+    ? sh.getRange(2, columnNumber, lastRow - 1, 1).getDisplayValues()
+      .map(row => String(row[0] || '').trim())
+      .filter(Boolean)
+    : [];
+  const existingSet = new Set(existing);
+  const missing = values
+    .map(value => String(value || '').trim())
+    .filter(value => value && !existingSet.has(value));
+
+  if (!missing.length) return;
+
+  const startRow = getFirstEmptyDataRow_(sh, columnNumber);
+  sh.getRange(startRow, columnNumber, missing.length, 1).setValues(missing.map(value => [value]));
+}
+
 function createDefaultAdmin_(ss) {
   const sh = ss.getSheetByName('Users');
 
@@ -314,6 +424,10 @@ function applyDataValidation_(ss) {
   const ruleDistributionStatus = makeListRule_(lists, 8);
   const rulePeriods = makeListRule_(lists, 9);
   const ruleAreas = makeListRule_(lists, 10);
+  const ruleDailyReviewRawStatus = makeListRule_(lists, 11);
+  const ruleDailyReviewFinalStatus = makeListRule_(lists, 12);
+  const ruleDailyReviewSource = makeListRule_(lists, 13);
+  const ruleDailyReviewApprovalStatus = makeListRule_(lists, 14);
 
   setValidation_(ss, 'Users', 4, ruleRoles);
   setValidation_(ss, 'Users', 7, ruleStatus);
@@ -333,6 +447,11 @@ function applyDataValidation_(ss) {
   setValidation_(ss, 'Work_Distribution', 7, ruleAreas);
   setValidation_(ss, 'Work_Distribution', 10, ruleTaskTypes);
   setValidation_(ss, 'Work_Distribution', 11, ruleDistributionStatus);
+
+  setValidation_(ss, 'Daily_Review', 7, ruleDailyReviewRawStatus);
+  setValidation_(ss, 'Daily_Review', 8, ruleDailyReviewFinalStatus);
+  setValidation_(ss, 'Daily_Review', 9, ruleDailyReviewSource);
+  setValidation_(ss, 'Daily_Review', 10, ruleDailyReviewApprovalStatus);
 }
 
 function makeListRule_(listSheet, col) {
@@ -377,6 +496,7 @@ function applyFormats_(ss) {
     'Attendance',
     'Bonuses',
     'Work_Distribution',
+    'Daily_Review',
     'Lists',
     'Audit_Log'
   ].forEach(name => formatSheet_(ss, name));
@@ -389,6 +509,9 @@ function applyFormats_(ss) {
   setDateFormat_(ss, 'Bonuses', 6);
   setDateFormat_(ss, 'Bonuses', 17);
   setDateFormat_(ss, 'Work_Distribution', 2);
+  setDateFormat_(ss, 'Daily_Review', 2);
+  setDateFormat_(ss, 'Daily_Review', 13);
+  setDateFormat_(ss, 'Daily_Review', 15);
 
   setWrap_(ss, 'Employees', 9);
   setWrap_(ss, 'Employees', 12);
@@ -396,6 +519,7 @@ function applyFormats_(ss) {
   setWrap_(ss, 'Attendance', 12);
   setWrap_(ss, 'Bonuses', 18);
   setWrap_(ss, 'Work_Distribution', 12);
+  setWrap_(ss, 'Daily_Review', 11);
 }
 
 function formatSheet_(ss, sheetName) {
@@ -667,11 +791,15 @@ function getLists() {
       statuses: [],
       roles: [],
       jobs: [],
-      areas: []
+      areas: [],
+      dailyReviewRawStatuses: [],
+      dailyReviewFinalStatuses: [],
+      dailyReviewSources: [],
+      dailyReviewApprovalStatuses: []
     };
   }
 
-  const values = sh.getRange(2, 1, sh.getLastRow() - 1, 10).getDisplayValues();
+  const values = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(sh.getLastColumn(), 14)).getDisplayValues();
 
   const pick = colIndex =>
     values
@@ -682,7 +810,11 @@ function getLists() {
     statuses: pick(0),
     roles: pick(1),
     jobs: pick(2),
-    areas: pick(9)
+    areas: pick(9),
+    dailyReviewRawStatuses: pick(10),
+    dailyReviewFinalStatuses: pick(11),
+    dailyReviewSources: pick(12),
+    dailyReviewApprovalStatuses: pick(13)
   };
 }
 
@@ -2672,6 +2804,494 @@ function countDaysInclusive_(startDate, endDate) {
   const oneDay = 24 * 60 * 60 * 1000;
   return Math.floor((endDate.getTime() - startDate.getTime()) / oneDay) + 1;
 }
+
+/*******************************
+ * DAILY REVIEW
+ *******************************/
+
+function requireDailyReviewAccess_() {
+  const user = getCurrentUser();
+  const role = normalizeRole_(user.role);
+
+  if (!user.authorized) {
+    throw new Error('المستخدم غير مفعل.');
+  }
+
+  if (!['Admin', 'Supervisor'].includes(role)) {
+    throw new Error('ليس لديك صلاحية لإدارة مراجعة اليوم.');
+  }
+
+  return {
+    user: user,
+    role: role
+  };
+}
+
+function getDailyReviewEmployeeScope_(user, role) {
+  const employees = getEmployeesRaw_()
+    .filter(emp => emp.status === 'نشط');
+
+  if (role === 'Admin') {
+    return employees;
+  }
+
+  if (role === 'Supervisor') {
+    const allowedTeamIds = getSupervisorTeamIds_(user);
+    return employees.filter(emp => allowedTeamIds.includes(emp.team_id));
+  }
+
+  if (role === 'Employee' && user.employee_id) {
+    return employees.filter(emp => emp.employee_id === user.employee_id);
+  }
+
+  return [];
+}
+
+function resolveDailyReviewEmployeeId_(selectedEmployeeId, user, role) {
+  const employeeId = String(selectedEmployeeId || '').trim();
+
+  if (!employeeId) {
+    throw new Error('اختر الموظف.');
+  }
+
+  if (!['Admin', 'Supervisor'].includes(role)) {
+    throw new Error('ليس لديك صلاحية لإدارة مراجعة اليوم.');
+  }
+
+  const employee = getDailyReviewEmployeeScope_(user, role)
+    .find(emp => emp.employee_id === employeeId);
+
+  if (!employee) {
+    throw new Error('لا يمكنك مراجعة هذا الموظف أو الموظف غير نشط.');
+  }
+
+  return employeeId;
+}
+
+function getDailyReviewEmployees() {
+  const access = requireDailyReviewAccess_();
+
+  return getDailyReviewEmployeeScope_(access.user, access.role)
+    .map(emp => ({
+      employee_id: emp.employee_id,
+      name: emp.name,
+      team_id: emp.team_id,
+      team_name: emp.team_name,
+      job: emp.job
+    }));
+}
+
+function getDailyReviewSheet_() {
+  const ss = getSS_();
+  setupDailyReviewSheet_(ss);
+  return ss.getSheetByName('Daily_Review');
+}
+
+function normalizeDailyReviewDate_(dateText) {
+  const value = String(dateText || '').trim();
+
+  if (!value) {
+    throw new Error('اختر التاريخ.');
+  }
+
+  return formatDateOnly_(parseDateOnly_(value));
+}
+
+function isDailyReviewAbsenceStatus_(status) {
+  return ['غائب مؤكد', 'غياب بعذر', 'غياب بدون عذر'].includes(String(status || '').trim());
+}
+
+function isDailyReviewPresentStatus_(status) {
+  return ['حاضر', 'حاضر يدوي', 'مهمة خارجية', 'استئذان'].includes(String(status || '').trim());
+}
+
+function getDailyReviewRawStatus_(hasAttendance, hasLeave) {
+  if (hasAttendance) return 'has_attendance';
+  if (hasLeave) return 'has_leave';
+  return 'no_attendance';
+}
+
+function validateDailyReviewValues_(finalStatus, approvalStatus, source) {
+  if (finalStatus && !getDailyReviewFinalStatuses_().includes(finalStatus)) {
+    throw new Error('الحالة النهائية غير صحيحة.');
+  }
+
+  if (!getDailyReviewApprovalStatuses_().includes(approvalStatus)) {
+    throw new Error('حالة المراجعة غير صحيحة.');
+  }
+
+  if (!getDailyReviewSources_().includes(source)) {
+    throw new Error('مصدر المراجعة غير صحيح.');
+  }
+}
+
+function findDailyReviewRow_(sheet, employeeId, dateText) {
+  const lastRow = sheet.getLastRow();
+
+  if (lastRow < 2) return null;
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, 15).getDisplayValues();
+
+  for (let i = 0; i < rows.length; i++) {
+    if (
+      String(rows[i][1] || '').trim() === dateText &&
+      String(rows[i][2] || '').trim() === employeeId
+    ) {
+      return i + 2;
+    }
+  }
+
+  return null;
+}
+
+function getDailyReviewByRow_(sheet, row) {
+  const values = sheet.getRange(row, 1, 1, 15).getDisplayValues()[0];
+
+  return {
+    review_id: values[0],
+    date: values[1],
+    employee_id: values[2],
+    employee_name: values[3],
+    team_id: values[4],
+    team_name: values[5],
+    raw_status: values[6],
+    final_status: values[7],
+    source: values[8],
+    approval_status: values[9],
+    note: values[10],
+    created_by: values[11],
+    created_at: values[12],
+    reviewed_by: values[13],
+    reviewed_at: values[14]
+  };
+}
+
+function canAccessDailyReviewRow_(row, user, role) {
+  if (role === 'Admin') return true;
+
+  if (role === 'Supervisor') {
+    return getSupervisorTeamIds_(user).includes(row.team_id);
+  }
+
+  return role === 'Employee' && row.employee_id === user.employee_id;
+}
+
+function validateDailyReviewBusinessRules_(employeeId, dateText, finalStatus, approvalStatus) {
+  const date = parseDateOnly_(dateText);
+  const attendanceMap = buildAttendanceMap_(date, date);
+  const leaveMap = buildApprovedLeaveMap_(date, date);
+  const key = employeeId + '|' + dateText;
+  const hasAttendance = !!attendanceMap[key];
+  const hasLeave = !!leaveMap[key];
+
+  if (approvalStatus !== 'ملغي' && isDailyReviewAbsenceStatus_(finalStatus) && hasAttendance) {
+    throw new Error('لا يمكن تأكيد الغياب مع وجود سجل حضور.');
+  }
+
+  if (approvalStatus !== 'ملغي' && isDailyReviewAbsenceStatus_(finalStatus) && hasLeave) {
+    throw new Error('لا يمكن تأكيد الغياب مع وجود إجازة مقبولة.');
+  }
+
+  if (finalStatus === 'حاضر يدوي' && hasAttendance) {
+    throw new Error('الحضور اليدوي يستخدم فقط عند عدم وجود سجل حضور.');
+  }
+
+  return {
+    hasAttendance: hasAttendance,
+    hasLeave: hasLeave,
+    rawStatus: getDailyReviewRawStatus_(hasAttendance, hasLeave)
+  };
+}
+
+function generateDailyReview(dateText) {
+  const access = requireDailyReviewAccess_();
+  const dateKey = normalizeDailyReviewDate_(dateText);
+  const date = parseDateOnly_(dateKey);
+  const employees = getDailyReviewEmployeeScope_(access.user, access.role);
+  const sh = getDailyReviewSheet_();
+  const attendanceMap = buildAttendanceMap_(date, date);
+  const leaveMap = buildApprovedLeaveMap_(date, date);
+  const reviewMap = buildDailyReviewAnyMap_(date, date);
+  const now = new Date();
+  const createdBy = access.user.name || access.user.email || '';
+  const rows = [];
+  let skipped = 0;
+
+  employees.forEach(emp => {
+    const key = emp.employee_id + '|' + dateKey;
+
+    if (attendanceMap[key] || leaveMap[key] || reviewMap[key]) {
+      skipped++;
+      return;
+    }
+
+    rows.push([
+      generateId('DR'),
+      dateKey,
+      emp.employee_id,
+      emp.name,
+      emp.team_id || '',
+      emp.team_name || '',
+      'no_attendance',
+      '',
+      'auto_suggested',
+      'قيد المراجعة',
+      '',
+      createdBy,
+      now,
+      '',
+      ''
+    ]);
+  });
+
+  if (rows.length) {
+    const row = getFirstEmptyDataRow_(sh, 1);
+    sh.getRange(row, 1, rows.length, 15).setValues(rows);
+  }
+
+  logAction('GENERATE_DAILY_REVIEW', 'Daily_Review', dateKey, JSON.stringify({
+    created: rows.length,
+    skipped: skipped
+  }));
+
+  return {
+    success: true,
+    message: 'تم توليد مراجعة اليوم | جديد: ' + rows.length + ' | متروك: ' + skipped,
+    created: rows.length,
+    skipped: skipped
+  };
+}
+
+function addDailyReview(data) {
+  const access = requireDailyReviewAccess_();
+  data = data || {};
+
+  const dateKey = normalizeDailyReviewDate_(data.date);
+  const employeeId = resolveDailyReviewEmployeeId_(data.employee_id, access.user, access.role);
+  let finalStatus = String(data.final_status || '').trim();
+  const approvalStatus = String(data.approval_status || '').trim() || (finalStatus ? 'مؤكد' : 'قيد المراجعة');
+  const source = String(data.source || '').trim() || 'manual';
+  const note = String(data.note || '').trim();
+
+  if (approvalStatus === 'ملغي') {
+    finalStatus = 'ملغي';
+  }
+
+  if (!finalStatus) {
+    throw new Error('اختر الحالة النهائية.');
+  }
+
+  validateDailyReviewValues_(finalStatus, approvalStatus, source);
+
+  const employee = getDailyReviewEmployeeScope_(access.user, access.role)
+    .find(emp => emp.employee_id === employeeId);
+  const sh = getDailyReviewSheet_();
+
+  if (findDailyReviewRow_(sh, employeeId, dateKey)) {
+    throw new Error('توجد مراجعة لهذا الموظف في هذا التاريخ.');
+  }
+
+  const ruleInfo = validateDailyReviewBusinessRules_(employeeId, dateKey, finalStatus, approvalStatus);
+  const now = new Date();
+  const reviewer = access.user.name || access.user.email || '';
+  const reviewId = generateId('DR');
+  const row = getFirstEmptyDataRow_(sh, 1);
+
+  sh.getRange(row, 1, 1, 15).setValues([[
+    reviewId,
+    dateKey,
+    employee.employee_id,
+    employee.name,
+    employee.team_id || '',
+    employee.team_name || '',
+    ruleInfo.rawStatus,
+    finalStatus,
+    source,
+    approvalStatus,
+    note,
+    reviewer,
+    now,
+    approvalStatus === 'قيد المراجعة' ? '' : reviewer,
+    approvalStatus === 'قيد المراجعة' ? '' : now
+  ]]);
+
+  logAction('ADD_DAILY_REVIEW', 'Daily_Review', reviewId, JSON.stringify({
+    employee_id: employee.employee_id,
+    date: dateKey,
+    final_status: finalStatus,
+    approval_status: approvalStatus
+  }));
+
+  return {
+    success: true,
+    message: 'تم حفظ مراجعة اليوم',
+    review_id: reviewId
+  };
+}
+
+function updateDailyReview(data) {
+  const access = requireDailyReviewAccess_();
+  data = data || {};
+
+  const reviewId = String(data.review_id || '').trim();
+  const approvalStatus = String(data.approval_status || '').trim() || 'مؤكد';
+  const finalStatusInput = String(data.final_status || '').trim();
+  const note = String(data.note || '').trim();
+
+  if (!reviewId) {
+    throw new Error('review_id مفقود.');
+  }
+
+  const finalStatus = approvalStatus === 'ملغي'
+    ? 'ملغي'
+    : finalStatusInput;
+
+  if (approvalStatus === 'مؤكد' && !finalStatus) {
+    throw new Error('اختر الحالة النهائية عند التأكيد.');
+  }
+
+  validateDailyReviewValues_(finalStatus, approvalStatus, 'manual');
+
+  const sh = getDailyReviewSheet_();
+  const row = findRowById_(sh, 1, reviewId);
+
+  if (!row) {
+    throw new Error('لم يتم العثور على مراجعة اليوم.');
+  }
+
+  const current = getDailyReviewByRow_(sh, row);
+
+  if (!canAccessDailyReviewRow_(current, access.user, access.role)) {
+    throw new Error('لا يمكنك تعديل مراجعة خارج نطاقك.');
+  }
+
+  validateDailyReviewBusinessRules_(current.employee_id, current.date, finalStatus, approvalStatus);
+
+  const now = new Date();
+  const reviewer = access.user.name || access.user.email || '';
+
+  sh.getRange(row, 8, 1, 8).setValues([[
+    finalStatus,
+    current.source || 'manual',
+    approvalStatus,
+    note,
+    current.created_by || '',
+    current.created_at || '',
+    approvalStatus === 'قيد المراجعة' ? '' : reviewer,
+    approvalStatus === 'قيد المراجعة' ? '' : now
+  ]]);
+
+  logAction('UPDATE_DAILY_REVIEW', 'Daily_Review', reviewId, JSON.stringify({
+    final_status: finalStatus,
+    approval_status: approvalStatus
+  }));
+
+  return {
+    success: true,
+    message: 'تم تحديث مراجعة اليوم'
+  };
+}
+
+function getDailyReviewsRecent(limit) {
+  const access = requireDailyReviewAccess_();
+  const sh = getDailyReviewSheet_();
+
+  limit = Number(limit || 100);
+
+  if (!sh || sh.getLastRow() < 2) return [];
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 15).getDisplayValues()
+    .map((row, index) => ({
+      values: row,
+      sheetRow: index + 2
+    }))
+    .filter(item => String(item.values[0] || '').trim() !== '')
+    .map(item => getDailyReviewByRow_(sh, item.sheetRow))
+    .filter(row => canAccessDailyReviewRow_(row, access.user, access.role));
+
+  return rows.reverse().slice(0, limit);
+}
+
+function getDailyReviewsByDate(dateText) {
+  const access = requireDailyReviewAccess_();
+  const dateKey = normalizeDailyReviewDate_(dateText);
+  const sh = getDailyReviewSheet_();
+
+  if (!sh || sh.getLastRow() < 2) return [];
+
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 15).getDisplayValues()
+    .map((row, index) => ({
+      values: row,
+      sheetRow: index + 2
+    }))
+    .filter(item => String(item.values[0] || '').trim() !== '')
+    .map(item => getDailyReviewByRow_(sh, item.sheetRow))
+    .filter(row => row.date === dateKey)
+    .filter(row => canAccessDailyReviewRow_(row, access.user, access.role))
+    .reverse();
+}
+
+function buildDailyReviewAnyMap_(startDate, endDate) {
+  const ss = getSS_();
+  const sh = ss.getSheetByName('Daily_Review');
+  const map = {};
+
+  if (!sh || sh.getLastRow() < 2) return map;
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 15).getDisplayValues();
+
+  rows.forEach(row => {
+    const employeeId = String(row[2] || '').trim();
+    const dateText = String(row[1] || '').trim();
+
+    if (!employeeId || !dateText) return;
+
+    const date = parseDateOnly_(dateText);
+
+    if (date.getTime() < startDate.getTime()) return;
+    if (date.getTime() > endDate.getTime()) return;
+
+    map[employeeId + '|' + formatDateOnly_(date)] = true;
+  });
+
+  return map;
+}
+
+function buildDailyReviewMap_(startDate, endDate) {
+  const ss = getSS_();
+  const sh = ss.getSheetByName('Daily_Review');
+  const map = {};
+
+  if (!sh || sh.getLastRow() < 2) return map;
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 15).getDisplayValues();
+
+  rows.forEach(row => {
+    const employeeId = String(row[2] || '').trim();
+    const dateText = String(row[1] || '').trim();
+    const approvalStatus = String(row[9] || '').trim();
+
+    if (!employeeId || !dateText) return;
+    if (!['مؤكد', 'قيد المراجعة'].includes(approvalStatus)) return;
+
+    const date = parseDateOnly_(dateText);
+
+    if (date.getTime() < startDate.getTime()) return;
+    if (date.getTime() > endDate.getTime()) return;
+
+    map[employeeId + '|' + formatDateOnly_(date)] = {
+      review_id: row[0],
+      date: formatDateOnly_(date),
+      employee_id: employeeId,
+      final_status: row[7],
+      approval_status: approvalStatus,
+      source: row[8],
+      note: row[10]
+    };
+  });
+
+  return map;
+}
 /*******************************
  * MONTHLY ATTENDANCE REPORT
  *******************************/
@@ -2693,6 +3313,7 @@ function getMonthlyAttendanceReport(yearMonth) {
 
   const attendanceMap = buildAttendanceMap_(period.start, reportEndDate);
   const approvedLeaveMap = buildApprovedLeaveMap_(period.start, reportEndDate);
+  const dailyReviewMap = buildDailyReviewMap_(period.start, reportEndDate);
 
   let employees = getEmployees()
     .filter(emp => emp.status === 'نشط');
@@ -2711,9 +3332,11 @@ function getMonthlyAttendanceReport(yearMonth) {
     let presentDays = 0;
     let leaveDays = 0;
     let absentDays = 0;
+    let pendingReviewDays = 0;
 
     const absentDates = [];
     const leaveDates = [];
+    const pendingReviewDates = [];
 
     let employeeStartDate = null;
 
@@ -2750,8 +3373,39 @@ function getMonthlyAttendanceReport(yearMonth) {
         continue;
       }
 
-      absentDays++;
-      absentDates.push(dateKey);
+      const dailyReview = dailyReviewMap[attendanceKey];
+
+      if (dailyReview && dailyReview.approval_status === 'مؤكد') {
+        const finalStatus = String(dailyReview.final_status || '').trim();
+
+        if (isDailyReviewPresentStatus_(finalStatus)) {
+          presentDays++;
+          continue;
+        }
+
+        if (finalStatus === 'إجازة') {
+          leaveDays++;
+          leaveDates.push(dateKey);
+          continue;
+        }
+
+        if (isDailyReviewAbsenceStatus_(finalStatus)) {
+          absentDays++;
+          absentDates.push(dateKey);
+          continue;
+        }
+
+        continue;
+      }
+
+      if (dailyReview && dailyReview.approval_status === 'قيد المراجعة') {
+        pendingReviewDays++;
+        pendingReviewDates.push(dateKey);
+        continue;
+      }
+
+      pendingReviewDays++;
+      pendingReviewDates.push(dateKey);
     }
 
     return {
@@ -2765,7 +3419,9 @@ function getMonthlyAttendanceReport(yearMonth) {
       present_days: presentDays,
       leave_days: leaveDays,
       absent_days: absentDays,
+      pending_review_days: pendingReviewDays,
       absent_dates: absentDates.join('، '),
+      pending_review_dates: pendingReviewDates.join('، '),
       leave_dates: leaveDates.join('، ')
     };
   });
@@ -2775,7 +3431,8 @@ function getMonthlyAttendanceReport(yearMonth) {
     required_days: rows.reduce((sum, row) => sum + row.required_days, 0),
     present_days: rows.reduce((sum, row) => sum + row.present_days, 0),
     leave_days: rows.reduce((sum, row) => sum + row.leave_days, 0),
-    absent_days: rows.reduce((sum, row) => sum + row.absent_days, 0)
+    absent_days: rows.reduce((sum, row) => sum + row.absent_days, 0),
+    pending_review_days: rows.reduce((sum, row) => sum + row.pending_review_days, 0)
   };
 
   return {
