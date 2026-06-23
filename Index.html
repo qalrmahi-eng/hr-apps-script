@@ -735,6 +735,23 @@
 
     </main>
 
+    <div id="employeeMapModal" class="employee-map-modal hidden" aria-hidden="true">
+      <div class="employee-map-content" role="dialog" aria-modal="true" aria-labelledby="employeeMapTitle">
+        <div class="employee-map-header">
+          <h2 id="employeeMapTitle">الموقع</h2>
+          <button class="employee-map-close" type="button" onclick="closeEmployeeMap()" aria-label="إغلاق">×</button>
+        </div>
+
+        <div class="employee-map-frame-wrap">
+          <iframe id="employeeMapFrame" title="خريطة موقع الموظف" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        </div>
+
+        <a id="employeeMapFallback" class="employee-map-fallback" href="#" target="_blank" rel="noopener">
+          فتح في خرائط Google
+        </a>
+      </div>
+    </div>
+
     <div id="messageBox" class="message hidden"></div>
 
   </div>

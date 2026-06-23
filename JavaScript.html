@@ -229,9 +229,11 @@
     }
 
     body.innerHTML = employees.map(emp => {
-      const map = emp.map_url
-        ? `<a class="map-link" href="${escapeAttr(emp.map_url)}" target="_blank">فتح</a>`
-        : '-';
+      const mapArgs = [
+        escapeAttr(JSON.stringify(emp.coordinates || '')),
+        escapeAttr(JSON.stringify(emp.name || ''))
+      ];
+      const map = `<button class="secondary-outline-btn small-btn map-preview-btn" onclick="openEmployeeMap(${mapArgs.join(', ')})">عرض الموقع</button>`;
 
       const actionButton = canEdit
         ? `<button class="secondary-outline-btn small-btn" onclick="editEmployee('${escapeAttr(emp.employee_id)}')">تعديل</button>`
@@ -720,6 +722,62 @@
     window.__msgTimer = setTimeout(function () {
       box.className = 'message hidden';
     }, 4500);
+  }
+
+  function parseCoordinates_(coordinates) {
+    const parts = String(coordinates || '').trim().split(',');
+
+    if (parts.length !== 2) return null;
+
+    const lat = Number(parts[0].trim());
+    const lng = Number(parts[1].trim());
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+
+    return {
+      lat: lat,
+      lng: lng
+    };
+  }
+
+  function openEmployeeMap(coordinates, employeeName) {
+    const parsed = parseCoordinates_(coordinates);
+
+    if (!parsed) {
+      showError('لا توجد إحداثيات لهذا الموظف');
+      return;
+    }
+
+    const modal = document.getElementById('employeeMapModal');
+    const title = document.getElementById('employeeMapTitle');
+    const iframe = document.getElementById('employeeMapFrame');
+    const fallback = document.getElementById('employeeMapFallback');
+
+    if (!modal || !title || !iframe || !fallback) return;
+
+    const query = parsed.lat + ',' + parsed.lng;
+
+    title.textContent = employeeName || 'الموقع';
+    iframe.src = 'https://maps.google.com/maps?q=' + encodeURIComponent(query) + '&z=15&output=embed';
+    fallback.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+    fallback.classList.remove('hidden');
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeEmployeeMap() {
+    const modal = document.getElementById('employeeMapModal');
+    const iframe = document.getElementById('employeeMapFrame');
+
+    if (iframe) {
+      iframe.src = '';
+    }
+
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.setAttribute('aria-hidden', 'true');
+    }
   }
 
   function escapeHtml(value) {
